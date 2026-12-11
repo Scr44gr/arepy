@@ -549,3 +549,27 @@ def test_async_system_does_not_overlap_with_previous_frame() -> None:
 
 
 # to run: pytest tests/test_registry.py
+
+
+def test_debug_snapshot_reports_pending_work_and_missing_resources():
+    import json
+    from arepy.ecs.query import Query, With
+    from arepy.ecs.entities import Entity
+    from arepy.ecs.systems import SystemPipeline, SystemState
+
+    def draw(q: Query[Entity, With[Position]], renderer: MockRenderer):
+        raise AssertionError("Inspection must not run systems")
+
+    registry = Registry()
+    registry.add_system(SystemPipeline.RENDER, SystemState.OFF, draw)
+    registry.create_entity().add_component(Position())
+    snapshot = json.loads(json.dumps(registry.debug_snapshot()))
+    assert snapshot["pending"]["create"] == 1
+    assert snapshot["systems"][0]["queries"][0]["matches"] == 0
+    assert snapshot["systems"][0]["missing_resources"] == ["MockRenderer"]
+    assert not snapshot["systems"][0]["enabled"]
+    registry.update()
+    registry.resources["MockRenderer"] = object()
+    updated = json.loads(json.dumps(registry.debug_snapshot()))
+    assert updated["systems"][0]["queries"][0]["matches"] == 1
+    assert updated["systems"][0]["missing_resources"] == []

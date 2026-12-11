@@ -84,6 +84,49 @@ class Registry:
         repr=False,
     )
 
+    def debug_snapshot(self) -> dict[str, object]:
+        """Describe the current ECS state without running systems or syncing edits."""
+        systems = []
+        for pipeline, ordered in self._system_order.items():
+            for system in ordered:
+                markers = self.resource_markers[system]
+                task = self._async_tasks.get(system)
+                systems.append(
+                    {
+                        "pipeline": pipeline.name,
+                        "name": getattr(
+                            system, "__qualname__", type(system).__qualname__
+                        ),
+                        "enabled": system in self.systems[pipeline][SystemState.ON],
+                        "in_flight": task is not None and not task.done(),
+                        "missing_resources": [
+                            m.name for m in markers if self.get_resource(m.name) is None
+                        ],
+                        "queries": [
+                            {
+                                "kind": type(arg).__name__,
+                                "filter": str(arg._kind),
+                                "matches": len(arg.get_entities()),
+                                "version": arg._version,
+                            }
+                            for arg in self.queries[system]
+                            if isinstance(arg, Query)
+                        ],
+                    }
+                )
+        return {
+            "schema": "arepy.ecs.v1",
+            "live_slots": len(self._entity_slots) - len(self.free_entity_ids),
+            "pending": {
+                "create": len(self.entities_to_be_added),
+                "remove": len(self.entities_to_be_removed),
+                "add_component": len(self.entities_to_be_synced_on_add),
+                "remove_component": len(self.entities_to_be_synced_on_remove),
+            },
+            "component_revision": self.component_revision,
+            "systems": systems,
+        }
+
     def create_entity(self) -> Entity:
         free_entity_ids = self.free_entity_ids
         signatures = self.entity_component_signatures
