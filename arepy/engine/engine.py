@@ -1,5 +1,7 @@
 import asyncio
+import json
 from os import PathLike
+from pathlib import Path
 from types import BuiltinFunctionType, FunctionType, MethodType, ModuleType
 from typing import Any, Callable, Dict, Optional, Type, TypeVar, cast, overload
 
@@ -10,6 +12,7 @@ from arepy.engine.input import Input
 from ..asset_store import AssetStore
 from ..ecs.systems import SystemPipeline
 from ..event_manager import EventManager
+from ..profiling import Profiler
 from .display import Display, WindowFlag
 from .renderer.renderer_2d import Renderer2D
 from .renderer.renderer_3d import Renderer3D
@@ -80,6 +83,8 @@ class ArepyEngine:
         self._init_window()
         self._time = Time(self.display.get_time())
         self._register_global_resource(Time.__name__, self._time)
+        self.profiler = Profiler()
+        self._register_global_resource(Profiler.__name__, self.profiler)
 
     def _init_window(self) -> None:
         from ..container import dependencies
@@ -130,9 +135,16 @@ class ArepyEngine:
         self.on_shutdown()
 
     def __next_frame(self):
+        if self.profiler.enabled:
+            with self.profiler.scope("frame"):
+                self._run_frame()
+        else:
+            self._run_frame()
+
+    def _run_frame(self):
         self._time.advance(self.display.get_time())
         if not self._current_world:
-            self.renderer_2d.swap_buffers()
+            self._present()
         else:
             # Process input, update and render.
             self.__input_process()
@@ -193,7 +205,38 @@ class ArepyEngine:
         if self.imgui is not None and self.imgui_backend is not None:
             self.imgui.render()
             self.imgui_backend.render(self.imgui.get_draw_data())
-        self.renderer_2d.swap_buffers()
+        self._present()
+
+    def _present(self) -> None:
+        if self.profiler.enabled:
+            with self.profiler.scope("present"):
+                self.renderer_2d.swap_buffers()
+        else:
+            self.renderer_2d.swap_buffers()
+
+    def debug_snapshot(self) -> dict[str, object]:
+        """Inspect the active world and completed timing samples without advancing."""
+        world = self._current_world
+        return {
+            "schema": "arepy.frame.v1",
+            "frame": self._time.frame_count,
+            "delta_seconds": self._time.delta_seconds,
+            "world": world.debug_snapshot() if world is not None else None,
+            "profile": self.profiler.snapshot(),
+        }
+
+    def capture_debug(self, path: str | PathLike[str], *, screenshot: bool = False) -> Path:
+        """Write JSON and optionally a sibling PNG from the current render target."""
+        target = Path(path).with_suffix(".json")
+        payload = json.dumps(self.debug_snapshot(), indent=2, allow_nan=False)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if screenshot:
+            capture = getattr(self.renderer_2d, "capture_screen", None)
+            if capture is None:
+                raise NotImplementedError("This renderer does not support PNG capture")
+            capture(target.with_suffix(".png"))
+        target.write_text(payload, encoding="utf-8")
+        return target
 
     def get_asset_store(self) -> AssetStore:
         """Get the asset store."""
@@ -247,6 +290,7 @@ class ArepyEngine:
         if name in self.worlds:
             raise ValueError(f"World with name {name} already exists")
         world = World(name, global_resources=self._global_resources)
+        world.get_registry().profiler = self.profiler
         self.worlds[name] = world
         return world
 

@@ -37,10 +37,37 @@ class World:
             global_resources=self._global_resources,
         )
         self.name = name
+        self._debug_providers: dict[str, Callable[[], object]] = {}
         self._startup_callbacks: List[WorldCallback] = []
         self._update_callbacks: List[WorldCallback] = []
         self._shutdown_callbacks: List[WorldCallback] = []
         self._render_callbacks: List[WorldCallback] = []
+
+    def register_debug_provider(self, name: str, snapshot: Callable[[], object]) -> None:
+        """Include an explicit JSON-safe diagnostic in this world's snapshots."""
+        if not name or name in self._debug_providers:
+            raise ValueError(f"Empty or duplicate debug provider: {name!r}")
+        self._debug_providers[name] = snapshot
+
+    def unregister_debug_provider(self, name: str) -> None:
+        self._debug_providers.pop(name, None)
+
+    def debug_snapshot(self) -> dict[str, object]:
+        """Inspect the current world without synchronizing structural edits."""
+        clock = self.fixed_time
+        return {
+            "schema": "arepy.world.v1",
+            "name": self.name,
+            "ecs": self._registry.debug_snapshot(),
+            "fixed": {
+                "tick": clock.tick,
+                "paused": clock.paused,
+                "delta_seconds": clock.delta_seconds,
+                "alpha": clock.alpha,
+                "dropped_steps": clock.dropped_steps,
+            },
+            "providers": {name: fn() for name, fn in self._debug_providers.items()},
+        }
 
     def step_fixed(self, steps: int = 1) -> None:
         """Run explicit ticks even while paused, without input, timers or rendering."""

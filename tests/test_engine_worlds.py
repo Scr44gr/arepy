@@ -531,3 +531,43 @@ def test_fixed_ticks_sync_structural_edits_without_display():
     assert sizes == [0, 1, 2]
     with pytest.raises(ValueError):
         world.step_fixed(-1)
+
+
+def test_public_frame_capture_profiling_and_providers(monkeypatch, tmp_path):
+    import json
+    from arepy import Profiler, SystemPipeline
+
+    deps = make_fake_dependencies(False)
+    monkeypatch.setattr("arepy.container.dependencies", lambda: deps)
+    engine = ArepyEngine()
+    assert engine.debug_snapshot()["world"] is None
+    world = engine.create_world("game")
+    engine.set_current_world("game")
+    engine._ArepyEngine__check_and_set_world()
+
+    def update(profile: Profiler):
+        with profile.scope("animation"):
+            pass
+
+    world.add_system(SystemPipeline.UPDATE, update)
+    world.register_debug_provider("score", lambda: 5)
+    with pytest.raises(ValueError):
+        world.register_debug_provider("score", lambda: 6)
+
+    engine.profiler.enabled = True
+    engine._ArepyEngine__next_frame()
+    path = tmp_path / "capture" / "game"
+    with pytest.raises(NotImplementedError):
+        engine.capture_debug(path, screenshot=True)
+    screenshots = []
+    deps.renderer_repository.capture_screen = screenshots.append
+    result = engine.capture_debug(path, screenshot=True)
+    data = json.loads(result.read_text())
+    assert screenshots == [path.with_suffix(".png")]
+    assert data["frame"] == 1 and data["world"]["providers"] == {"score": 5}
+    assert data["world"]["ecs"]["schema"] == "arepy.ecs.v1"
+    scopes = data["profile"]["scopes"]
+    assert {"frame", "present", "pipeline.UPDATE", "animation"} <= scopes.keys()
+    assert any(k.startswith("system.UPDATE.") and k.endswith(".update") for k in scopes)
+    world.unregister_debug_provider("score")
+    assert not world.debug_snapshot()["providers"]

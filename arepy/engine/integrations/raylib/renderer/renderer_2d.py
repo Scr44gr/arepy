@@ -652,6 +652,26 @@ def start_frame() -> None:
     rl.BeginDrawing()
 
 
+def capture_screen(path: PathLike[str]) -> None:
+    """Flush queued draws and read the framebuffer before the window swap."""
+    end_frame()
+    width, height = rl.GetRenderWidth(), rl.GetRenderHeight()
+    if width <= 0 or height <= 0:
+        raise RuntimeError("Cannot capture an empty framebuffer")
+    image = rl.ffi.new("Image *")
+    image.width, image.height = width, height
+    image.mipmaps = 1
+    image.format = rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+    image.data = rl.rlReadScreenPixels(width, height)
+    if image.data == rl.ffi.NULL:
+        raise RuntimeError("Cannot read the framebuffer")
+    try:
+        if not rl.ExportImage(image[0], str(path).encode("utf-8")):
+            raise OSError(f"Could not export screenshot to {path}")
+    finally:
+        rl.UnloadImage(image[0])
+
+
 def end_frame() -> None:
     """
     End a frame.

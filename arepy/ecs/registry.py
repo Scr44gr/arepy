@@ -6,6 +6,7 @@ from inspect import isclass, iscoroutinefunction
 from types import ModuleType
 from typing import Dict, List, Optional, Sequence, Set, Type
 
+from ..profiling import Profiler
 from .components import (
     Component,
     ComponentIndex,
@@ -63,6 +64,7 @@ class Registry:
     resources: dict[str, object] = field(default_factory=dict)
     global_resources: dict[str, object] = field(default_factory=dict)
     component_revision: int = 0
+    profiler: Profiler | None = field(default=None, init=False, repr=False)
     component_revisions: List[int] = field(default_factory=list)
     _all_queries: List[Query] = field(default_factory=list, init=False, repr=False)
     _system_batch_queries: Dict[System, List[BatchQuery]] = field(
@@ -523,6 +525,14 @@ class Registry:
             removed_entities.clear()
 
     def run(self, pipeline: SystemPipeline) -> None:
+        profiler = self.profiler
+        if profiler is not None and profiler.enabled:
+            with profiler.scope(f"pipeline.{pipeline.name}"):
+                self._dispatch(pipeline, profiler)
+        else:
+            self._dispatch(pipeline, None)
+
+    def _dispatch(self, pipeline: SystemPipeline, profiler: Profiler | None) -> None:
         pipeline_systems = self.systems.get(pipeline, {})
         enabled_systems = pipeline_systems.get(SystemState.ON, ())
         for system in self._system_order.get(pipeline, ()):
@@ -535,7 +545,7 @@ class Registry:
                     continue
                 args = list(self._resolve_system_args(system))
                 task = asyncio.create_task(
-                    self._run_async_system(system, args, batch_queries)
+                    self._run_async_system(system, args, batch_queries, profiler, pipeline)
                 )
                 self._async_tasks[system] = task
                 task.add_done_callback(
@@ -544,14 +554,20 @@ class Registry:
                     )
                 )
                 continue
-            if not batch_queries and not self.resource_markers[system]:
+            if profiler is not None:
+                with profiler.scope(_scope_name(pipeline, system)):
+                    self._invoke(system, batch_queries)
+            elif not batch_queries and not self.resource_markers[system]:
                 system(*self.queries[system])
-                continue
-            args = self._resolve_system_args(system)
-            try:
-                system(*args)
-            finally:
-                self._flush_batch_queries(batch_queries)
+            else:
+                self._invoke(system, batch_queries)
+
+    def _invoke(self, system: System, batch_queries: List[BatchQuery]) -> None:
+        args = self._resolve_system_args(system)
+        try:
+            system(*args)
+        finally:
+            self._flush_batch_queries(batch_queries)
 
     def _finish_async_system(
         self, system: System, task: asyncio.Task[None]
@@ -570,10 +586,15 @@ class Registry:
             )
 
     async def _run_async_system(
-        self, system: System, args: List[object], batch_queries: List[BatchQuery]
+        self, system: System, args: List[object], batch_queries: List[BatchQuery],
+        profiler: Profiler | None, pipeline: SystemPipeline,
     ) -> None:
         try:
-            await system(*args)
+            if profiler is None:
+                await system(*args)
+            else:
+                with profiler.scope(_scope_name(pipeline, system)):
+                    await system(*args)
         finally:
             self._flush_batch_queries(batch_queries)
 
@@ -589,3 +610,9 @@ class Registry:
     def _flush_batch_queries(self, batch_queries: List[BatchQuery]) -> None:
         for batch_query in batch_queries:
             batch_query._flush_after_system_run()
+
+
+def _scope_name(pipeline: SystemPipeline, system: System) -> str:
+    name = getattr(system, "__qualname__", type(system).__qualname__)
+    module = getattr(system, "__module__", type(system).__module__)
+    return f"system.{pipeline.name}.{module}.{name}"
