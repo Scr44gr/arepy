@@ -1,4 +1,5 @@
 import heapq
+import math
 from dataclasses import dataclass
 from typing import Callable, Dict, Hashable, List, Optional
 
@@ -6,6 +7,33 @@ from typing import Callable, Dict, Hashable, List, Optional
 @dataclass(frozen=True, slots=True)
 class TimerHandle:
     id: int
+
+
+@dataclass(slots=True)
+class FixedTime:
+    """World-local tick clock. Frame time and timers remain independent."""
+
+    delta_seconds: float = 1.0 / 60.0
+    tick: int = 0
+    paused: bool = False
+    max_steps_per_frame: int = 5
+    dropped_steps: int = 0
+    alpha: float = 0.0
+
+    def _consume(self, seconds: float) -> int:
+        if self.paused or seconds <= 0:
+            return 0
+        if not math.isfinite(self.delta_seconds) or self.delta_seconds <= 0:
+            raise ValueError("fixed_delta_seconds must be finite and positive")
+        if not isinstance(self.max_steps_per_frame, int) or self.max_steps_per_frame < 1:
+            raise ValueError("max_steps_per_frame must be a positive integer")
+        # Fractional ticks avoid subtracting the interval once per catch-up step.
+        total = self.alpha + seconds / self.delta_seconds
+        due = math.floor(total + 1e-10)
+        self.alpha = max(0.0, total - due)
+        steps = min(due, self.max_steps_per_frame)
+        self.dropped_steps += due - steps
+        return steps
 
 
 @dataclass(slots=True)

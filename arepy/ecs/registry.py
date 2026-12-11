@@ -330,6 +330,8 @@ class Registry:
     ) -> None:
         if not callable(system):
             raise ValueError("System must be a function")
+        if pipeline is SystemPipeline.FIXED_UPDATE and iscoroutinefunction(system):
+            raise ValueError("Fixed updates require synchronous systems")
 
         pipeline_systems = self.systems.setdefault(pipeline, {})
         current_states = [

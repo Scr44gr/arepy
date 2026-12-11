@@ -2,7 +2,7 @@ from types import BuiltinFunctionType, FunctionType, MethodType, ModuleType
 from typing import Any, Callable, Dict, List, Optional, Set, Type, TypeVar, cast, overload
 
 from ..engine.animator import Animator
-from ..engine.time import Time, Timers
+from ..engine.time import FixedTime, Time, Timers
 from .builders import EntityBuilder
 from .registry import Registry
 from .systems import System, SystemPipeline, SystemState
@@ -22,10 +22,12 @@ def _resource_name(resource: object) -> str:
 class World:
 
     def __init__(self, name: str, global_resources: Optional[Dict[str, object]] = None):
+        self.fixed_time = FixedTime()
         self._resources: Dict[str, object] = {
             self.__class__.__name__: self,
             Animator.__name__: Animator(),
             Timers.__name__: Timers(),
+            FixedTime.__name__: self.fixed_time,
         }
         self._global_resources = (
             global_resources if global_resources is not None else {}
@@ -39,6 +41,23 @@ class World:
         self._update_callbacks: List[WorldCallback] = []
         self._shutdown_callbacks: List[WorldCallback] = []
         self._render_callbacks: List[WorldCallback] = []
+
+    def step_fixed(self, steps: int = 1) -> None:
+        """Run explicit ticks even while paused, without input, timers or rendering."""
+        if not isinstance(steps, int) or steps < 0:
+            raise ValueError("steps must be a non-negative integer")
+        for _ in range(steps):
+            self._registry.update()
+            self.fixed_time.tick += 1
+            self._registry.run(SystemPipeline.FIXED_UPDATE)
+
+    def _advance_fixed(self, time: Time) -> None:
+        if not self._registry.systems[SystemPipeline.FIXED_UPDATE][SystemState.ON]:
+            return
+        self.fixed_time.delta_seconds = time.fixed_delta_seconds
+        steps = self.fixed_time._consume(time.delta_seconds)
+        if steps:
+            self.step_fixed(steps)
 
     def create_entity(self) -> EntityBuilder:
         """Create an entity builder.

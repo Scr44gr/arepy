@@ -464,3 +464,70 @@ class TestEngineWorldLifecycle:
 
         engine._ArepyEngine__next_frame()
         assert target.x == pytest.approx(1.0)
+
+
+def test_fixed_update_frame_order_pause_and_backlog(monkeypatch):
+    from arepy import FixedTime, SystemPipeline
+
+    deps = make_fake_dependencies(False)
+    deps.display_repository.set_time_values([0, 0.05, 0.25, 2.25, 2.30, 3.30])
+    monkeypatch.setattr("arepy.container.dependencies", lambda: deps)
+    engine = ArepyEngine()
+    world = engine.create_world("game")
+    engine.set_current_world("game")
+    engine._ArepyEngine__check_and_set_world()
+    time = engine.get_resource(Time)
+    time.fixed_delta_seconds = 0.1
+    events = []
+
+    def step(clock: FixedTime):
+        events.append((clock.tick, clock.delta_seconds))
+
+    world.add_system(SystemPipeline.UPDATE, lambda: events.append("frame"))
+    world.add_system(SystemPipeline.FIXED_UPDATE, step)
+    world.add_system(SystemPipeline.RENDER, lambda: events.append("render"))
+    frame = engine._ArepyEngine__next_frame
+    frame()
+    frame()
+    assert events == ["frame", "render", "frame", (1, 0.1), (2, 0.1), "render"]
+    assert time.delta_seconds == pytest.approx(0.20)
+    clock = world.fixed_time
+    clock.paused = True
+    frame()
+    assert clock.tick == 2 and clock.alpha == pytest.approx(0.5)
+    world.step_fixed()
+    assert events[-1] == (3, 0.1)
+    clock.paused = False
+    frame()
+    assert clock.tick == 4
+    time.time_scale = 0.5
+    clock.max_steps_per_frame = 2
+    frame()
+    assert clock.tick == 6 and clock.dropped_steps == 3
+    assert time.accumulator_seconds == pytest.approx(2.8)
+
+
+def test_fixed_ticks_sync_structural_edits_without_display():
+    from arepy import SystemPipeline, World
+    from arepy.ecs import Component, Entity, Query, With
+
+    class Grain(Component):
+        pass
+
+    world = World("sandbox")
+    sizes = []
+
+    def step(query: Query[Entity, With[Grain]]):
+        sizes.append(len(list(query.iter_components(Grain))))
+        world.create_entity().with_component(Grain()).build()
+
+    async def invalid():
+        pass
+
+    with pytest.raises(ValueError, match="synchronous"):
+        world.add_system(SystemPipeline.FIXED_UPDATE, invalid)
+    world.add_system(SystemPipeline.FIXED_UPDATE, step)
+    world.step_fixed(3)
+    assert sizes == [0, 1, 2]
+    with pytest.raises(ValueError):
+        world.step_fixed(-1)

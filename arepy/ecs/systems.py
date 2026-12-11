@@ -13,6 +13,7 @@ class SystemPipeline(Enum):
     PHYSICS = 3
     ASYNC_UPDATE = 4
     RENDER_UI = 5
+    FIXED_UPDATE = 6
 
 
 class SystemState(Enum):

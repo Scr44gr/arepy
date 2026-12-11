@@ -25,7 +25,7 @@ from .renderer import (
 )
 from .renderer.renderer_2d import Renderer2D
 from .renderer.renderer_3d import ArepyMaterial, ArepyMesh, ArepyModel, Renderer3D
-from .time import Time, TimerHandle, Timers
+from .time import FixedTime, Time, TimerHandle, Timers
 
 __all__ = [
     "ArepyEngine",
@@ -54,6 +54,7 @@ __all__ = [
     "AudioDevice",
     "Timeline",
     "Time",
+    "FixedTime",
     "Timers",
     "TimerHandle",
     "EventManager",

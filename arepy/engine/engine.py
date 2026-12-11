@@ -169,6 +169,7 @@ class ArepyEngine:
         self.__process_events_before_update()
         current_world._registry.update()
         current_world._registry.run(pipeline=SystemPipeline.UPDATE)
+        current_world._advance_fixed(self._time)
         current_world._emit_update()
         self.on_update()
         self.__process_events_after_update()
