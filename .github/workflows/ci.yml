@@ -40,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
 
     steps:
     - uses: actions/checkout@v5
@@ -60,7 +60,7 @@ jobs:
     
     - name: Install dependencies
       run: |
-        uv sync --locked --no-dev --extra testing
+        uv sync --locked --no-dev --extra testing --python ${{ matrix.python-version }}
 
     - name: Compile examples
       run: uv run --no-sync python -m compileall -q examples

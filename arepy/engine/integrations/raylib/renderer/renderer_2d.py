@@ -354,7 +354,10 @@ def set_window_resized(resized: bool) -> None:
     Args:
         resized (bool): The new resized state.
     """
-    rl.setWindowState(rl.FLAG_WINDOW_RESIZABLE if resized else 0)
+    if resized:
+        rl.SetWindowState(rl.FLAG_WINDOW_RESIZABLE)
+    else:
+        rl.ClearWindowState(rl.FLAG_WINDOW_RESIZABLE)
 
 
 def draw_texture(

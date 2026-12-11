@@ -128,3 +128,20 @@ def test_asset_store_delegates_atlas_build_to_explicit_renderer_method() -> None
     )
 
     assert result is expected
+
+
+def test_atlas_blit_preserves_offset_and_color_without_a_window():
+    from raylib import ffi, rl
+    from arepy.engine.renderer.texture_atlas import _AtlasPlacement, _draw_atlas_image
+
+    placement = _AtlasPlacement("tile", _make_texture(1, (2, 2)), 1, 2, 2, 2)
+    dest = ffi.new("Image *", rl.GenImageColor(4, 4, (0, 0, 0, 0)))
+    source = rl.GenImageColor(2, 2, (17, 91, 220, 255))
+    try:
+        _draw_atlas_image(dest, source, placement)
+        pixel = rl.GetImageColor(dest[0], 2, 3)
+        assert (pixel.r, pixel.g, pixel.b, pixel.a) == (17, 91, 220, 255)
+        assert rl.GetImageColor(dest[0], 0, 1).a == 0
+    finally:
+        rl.UnloadImage(source)
+        rl.UnloadImage(dest[0])

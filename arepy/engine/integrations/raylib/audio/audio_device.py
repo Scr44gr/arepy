@@ -77,7 +77,7 @@ def play_music(music: ArepyMusic) -> None:
 
 
 def is_music_playing(music: ArepyMusic) -> bool:
-    return rl.IsMusicPlaying(music._ref)  # type: ignore
+    return rl.IsMusicStreamPlaying(music._ref)  # type: ignore
 
 
 def stop_music(music: ArepyMusic) -> None:

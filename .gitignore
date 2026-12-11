@@ -163,3 +163,4 @@ cython_debug/
 
 /assets
 /stuffs
+*.pdb

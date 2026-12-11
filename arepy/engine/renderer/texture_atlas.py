@@ -331,18 +331,7 @@ def _build_atlas_texture(
             texture_ref = _require_texture_ref(placement.texture)
             source_image = rl.LoadImageFromTexture(texture_ref)
             try:
-                rl.ImageDraw(
-                    atlas_image,
-                    source_image,
-                    _make_rectangle(0.0, 0.0, placement.width, placement.height),
-                    _make_rectangle(
-                        float(placement.x),
-                        float(placement.y),
-                        placement.width,
-                        placement.height,
-                    ),
-                    _make_color(255, 255, 255, 255),
-                )
+                _draw_atlas_image(atlas_image, source_image, placement)
             finally:
                 rl.UnloadImage(source_image)
 
@@ -354,6 +343,18 @@ def _build_atlas_texture(
     atlas_texture._ref_texture = texture_ref
     renderer.set_texture_filter(atlas_texture, TextureFilter.NEAREST)
     return atlas_texture
+
+
+def _draw_atlas_image(atlas_image, source_image, placement: _AtlasPlacement) -> None:
+    _, rl = _raylib_modules()
+    tint = _make_color(255, 255, 255, 255)
+    source = _make_rectangle(0.0, 0.0, placement.width, placement.height)
+    x, y = float(placement.x), float(placement.y)
+    if hasattr(rl, "ImageDrawImageRec"):  # Raylib 6
+        rl.ImageDrawImageRec(atlas_image, source_image, source, (x, y), tint)
+    else:
+        dest = _make_rectangle(x, y, placement.width, placement.height)
+        rl.ImageDraw(atlas_image, source_image, source, dest, tint)
 
 
 def _require_texture_ref(texture: ArepyTexture) -> object:
