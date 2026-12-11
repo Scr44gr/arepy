@@ -79,6 +79,10 @@ class Signature:
     def test(self, index: int):
         return bool(self.__mask & (1 << index))
 
+    @property
+    def _mask(self) -> int:
+        return self.__mask
+
     def get_bits(self):
         return self.__materialize_bits()
 

@@ -376,8 +376,23 @@ class Registry:
 
     def _sync_entities_queries(self, entities: Set[Entity]) -> None:
         signatures = self.entity_component_signatures
-        for query in self._all_queries:
-            query._sync_entities(entities, signatures)
+        queries = self._all_queries
+        if len(queries) <= 1 or len(entities) == 1:
+            for query in queries:
+                query._sync_entities(entities, signatures)
+            return
+
+        # Signatures are mutable. Group only for this update and never share
+        # the public, mutable membership sets or per-query iteration caches.
+        groups: dict[tuple[int, int], list[Query]] = {}
+        for query in queries:
+            key = (query._signature._mask, query._excluded_signature._mask)
+            groups.setdefault(key, []).append(query)
+        for group in groups.values():
+            first = group[0]
+            matches = first._matching_entities(entities, signatures)
+            for query in group:
+                query._apply_matches(entities, matches)
 
     def kill_entity(self, entity: Entity) -> None:
         if not self._is_current_entity(entity):
@@ -484,6 +499,9 @@ class Registry:
                     )
                 )
                 continue
+            if not batch_queries and not self.resource_markers[system]:
+                system(*self.queries[system])
+                continue
             args = self._resolve_system_args(system)
             try:
                 system(*args)
@@ -516,7 +534,7 @@ class Registry:
 
     def _resolve_system_args(self, system: System) -> List[object]:
         args = self.queries[system]
-        markers = self.resource_markers.get(system, [])
+        markers = self.resource_markers[system]
         for marker in markers:
             args[marker.index] = self.get_resource(marker.name)
         for batch_query in self._system_batch_queries[system]:

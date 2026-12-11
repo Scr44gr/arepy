@@ -545,13 +545,35 @@ class Query(Generic[TEntity, TFilter]):
         dirty_entities: set["Entity"],
         entity_signatures: Sequence[Signature],
     ) -> None:
-        matching_entities = {
+        self._apply_matches(
+            dirty_entities, self._matching_entities(dirty_entities, entity_signatures)
+        )
+
+    def _matching_entities(
+        self,
+        dirty_entities: set["Entity"],
+        entity_signatures: Sequence[Signature],
+    ) -> set["Entity"]:
+        required, excluded = self._signature._mask, self._excluded_signature._mask
+        if required & excluded:
+            return set()
+        mask = required | excluded
+        return {
             entity
             for entity in dirty_entities
-            if self.matches(entity_signatures[entity._id - 1])
+            if entity_signatures[entity._id - 1]._mask & mask == required
         }
-        current_dirty_entities = self._entities.intersection(dirty_entities)
-        if current_dirty_entities == matching_entities:
+
+    def _apply_matches(
+        self, dirty_entities: set["Entity"], matching_entities: set["Entity"]
+    ) -> None:
+        if not matching_entities:
+            self._remove_entities(dirty_entities)
+            return
+        if not self._entities:
+            self._entities.update(matching_entities)
+            return
+        if self._entities.intersection(dirty_entities) == matching_entities:
             return
 
         cast(_QueryEntitySet, self._entities)._replace_subset(
@@ -622,80 +644,59 @@ class Query(Generic[TEntity, TFilter]):
     def _get_component_rows(
         self, component_types: Sequence[Type[Component]]
     ) -> tuple[tuple[Component, ...], ...]:
-        key = tuple(component_types)
-        cached = self._component_rows_cache.get(key)
-        component_revisions = self._get_registry_component_revisions(key)
-        if (
-            cached is not None
-            and cached.query_version == self._version
-            and cached.component_revisions == component_revisions
-        ):
-            return cast(tuple[tuple[Component, ...], ...], cached.rows)
-
-        component_pools = self._get_component_pools(component_types)
-        if component_pools is None:
-            rows: tuple[tuple[Component, ...], ...] = ()
-        else:
-            component_arrays = [pool.get_all() for pool in component_pools]
-            resolved_rows: list[tuple[Component, ...]] = []
-            for entity in self._get_ordered_entities():
-                entity_id = entity._id - 1
-                components: list[Component] = []
-                for component_array in component_arrays:
-                    component = component_array[entity_id]
-                    if component is None:
-                        break
-                    components.append(component)
-                else:
-                    resolved_rows.append(tuple(components))
-            rows = tuple(resolved_rows)
-
-        self._component_rows_cache[key] = _ResolvedRows(
-            self._version,
-            component_revisions,
-            cast(tuple[tuple[object, ...], ...], rows),
+        return cast(
+            tuple[tuple[Component, ...], ...],
+            self._resolve_rows(tuple(component_types), include_entity=False),
         )
-        return rows
 
     def _get_entity_component_rows(
         self, component_types: Sequence[Type[Component]]
     ) -> tuple[tuple["Entity", *tuple[Component, ...]], ...]:
-        key = tuple(component_types)
-        cached = self._entity_component_rows_cache.get(key)
-        component_revisions = self._get_registry_component_revisions(key)
+        return cast(
+            tuple[tuple["Entity", *tuple[Component, ...]], ...],
+            self._resolve_rows(tuple(component_types), include_entity=True),
+        )
+
+    def _resolve_rows(
+        self, key: tuple[Type[Component], ...], *, include_entity: bool
+    ) -> tuple[tuple[object, ...], ...]:
+        cache = (
+            self._entity_component_rows_cache
+            if include_entity
+            else self._component_rows_cache
+        )
+        cached = cache.get(key)
+        revisions = self._get_registry_component_revisions(key)
         if (
             cached is not None
             and cached.query_version == self._version
-            and cached.component_revisions == component_revisions
+            and cached.component_revisions == revisions
         ):
-            return cast(
-                tuple[tuple["Entity", *tuple[Component, ...]], ...], cached.rows
-            )
+            return cached.rows
 
-        component_pools = self._get_component_pools(component_types)
-        if component_pools is None:
-            rows: tuple[tuple["Entity", *tuple[Component, ...]], ...] = ()
-        else:
-            component_arrays = [pool.get_all() for pool in component_pools]
-            resolved_rows: list[tuple["Entity", *tuple[Component, ...]]] = []
+        pools = self._get_component_pools(key)
+        rows: list[tuple[object, ...]] = []
+        if pools is not None:
+            arrays = [pool.get_all() for pool in pools]
+            # Callers may request columns outside the filter. Such pools can
+            # end before the last matching entity, even when they exist.
+            capacity = min(map(len, arrays), default=None)
             for entity in self._get_ordered_entities():
-                entity_id = entity._id - 1
-                components: list[Component] = []
-                for component_array in component_arrays:
-                    component = component_array[entity_id]
-                    if component is None:
+                index = entity._id - 1
+                if capacity is not None and index >= capacity:
+                    break  # ordered by ascending ID
+                row: list[object] = [entity] if include_entity else []
+                for array in arrays:
+                    value = array[index]
+                    if value is None:
                         break
-                    components.append(component)
+                    row.append(value)
                 else:
-                    resolved_rows.append((entity, *components))
-            rows = tuple(resolved_rows)
+                    rows.append(tuple(row))
 
-        self._entity_component_rows_cache[key] = _ResolvedRows(
-            self._version,
-            component_revisions,
-            cast(tuple[tuple[object, ...], ...], rows),
-        )
-        return rows
+        result = tuple(rows)
+        cache[key] = _ResolvedRows(self._version, revisions, result)
+        return result
 
     def _get_registry_component_revisions(
         self, component_types: Sequence[Type[Component]]

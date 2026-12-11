@@ -670,3 +670,52 @@ def test_query_signing_rejects_component_ids_above_limit(query_type) -> None:
 
     with pytest.raises(MaximumComponentsExceededError):
         sign_queries([("query", signature)])
+
+
+def test_grouped_sync_preserves_independent_membership_and_mutable_filters(registry):
+    from arepy.ecs.systems import SystemPipeline, SystemState
+
+    def observe(
+        a: Query[Entity, With[Position]],
+        b: BatchQuery[Position],
+        c: Query[Entity, tuple[With[Position], Without[Velocity]]],
+    ):
+        pass
+
+    registry.add_system(SystemPipeline.UPDATE, SystemState.ON, observe)
+    first, second = registry.create_entity(), registry.create_entity()
+    first.add_component(Position())
+    second.add_component(Position())
+    first.add_component(Velocity())
+    registry.update()
+    a, b, c = registry.queries[observe]
+    assert a.get_entities() == b.get_entities() == {first, second}
+    assert c.get_entities() == {second}
+    a.get_entities().clear()
+    assert b.get_entities() == {first, second}
+    a.get_excluded_component_signature().set(Position().get_id(), True)
+    first.remove_component(Velocity)
+    second.add_component(Velocity())
+    registry.update()
+    assert not a.get_entities()
+    assert b.get_entities() == {first, second}
+    assert c.get_entities() == {first}
+
+
+def test_extra_column_shorter_than_filter_pool_skips_missing_rows(registry):
+    from arepy.ecs.systems import SystemPipeline, SystemState
+
+    def observe(q: Query[Entity, With[Position]]):
+        pass
+
+    registry.add_system(SystemPipeline.UPDATE, SystemState.ON, observe)
+    first = registry.create_entity()
+    first.add_component(Position())
+    velocity = Velocity()
+    first.add_component(velocity)
+    for _ in range(32):
+        registry.create_entity().add_component(Position())
+    registry.update()
+    query = registry.queries[observe][0]
+    assert list(query.iter_components(Velocity)) == [(velocity,)]
+    assert list(query.iter_entities_components(Velocity)) == [(first, velocity)]

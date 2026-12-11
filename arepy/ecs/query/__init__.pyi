@@ -55,12 +55,23 @@ class Vec3Batch:
 
 class Query(Generic[TEntity, TFilter]):
     _signature: Signature
+    _excluded_signature: Signature
+    _version: int
     _entities: set[Entity]
     _kind: object
     _thread_id: int | None
     _registry: Registry | None
 
     def __init__(self) -> None: ...
+    def _matching_entities(
+        self, dirty_entities: set[Entity], entity_signatures: Sequence[Signature]
+    ) -> set[Entity]: ...
+    def _apply_matches(
+        self, dirty_entities: set[Entity], matching_entities: set[Entity]
+    ) -> None: ...
+    def _sync_entities(
+        self, dirty_entities: set[Entity], entity_signatures: Sequence[Signature]
+    ) -> None: ...
     def get_component_signature(self) -> Signature: ...
     def get_excluded_component_signature(self) -> Signature: ...
     def get_entities(self) -> set[Entity]: ...
