@@ -1,6 +1,6 @@
 //! Native rendering helpers for Arepy's texture-atlas drawing path.
 
-use numpy::PyReadonlyArray1;
+use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::mem;
@@ -263,10 +263,42 @@ fn render_backend_fns() -> PyResult<RenderBackendFns> {
     })
 }
 
-#[pymodule]
+/// Integrate one packed axis. Keep the GIL while borrowing Python-owned memory.
+#[pyfunction]
+fn advance_axis(
+    position: &Bound<'_, PyArray1<f64>>,
+    velocity: &Bound<'_, PyArray1<f64>>,
+    dt: f64,
+    limit: f64,
+) -> PyResult<()> {
+    let invalid = |_| PyValueError::new_err("Expected separate writable arrays");
+    let mut position = position.try_readwrite().map_err(invalid)?;
+    let mut velocity = velocity.try_readwrite().map_err(invalid)?;
+    let p = position.as_slice_mut()?;
+    let v = velocity.as_slice_mut()?;
+    if p.len() != v.len() {
+        return Err(PyValueError::new_err(
+            "Position and velocity lengths differ",
+        ));
+    }
+    for (x, speed) in p.iter_mut().zip(v) {
+        *x += *speed * dt;
+        if *x < 0.0 {
+            *x = 0.0;
+            *speed = -*speed;
+        } else if *x > limit {
+            *x = limit;
+            *speed = -*speed;
+        }
+    }
+    Ok(())
+}
+
+#[pymodule(gil_used = true)]
 fn arepy_renderer(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(configure_render_backend, module)?)?;
     module.add_function(wrap_pyfunction!(draw_texture_batch, module)?)?;
+    module.add_function(wrap_pyfunction!(advance_axis, module)?)?;
     Ok(())
 }
 
