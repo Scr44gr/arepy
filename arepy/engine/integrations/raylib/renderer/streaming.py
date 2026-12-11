@@ -157,7 +157,9 @@ def create_streaming_texture(width: int, height: int, channels: int = 4) -> Opti
     return streaming
 
 
-def update_streaming_texture(streaming: StreamingTexture, pixels: bytes) -> bool:
+def update_streaming_texture(
+    streaming: StreamingTexture, pixels: bytes | bytearray | memoryview
+) -> bool:
     """
     Update a streaming texture with new pixel data using PBO double buffering.
 
@@ -174,8 +176,12 @@ def update_streaming_texture(streaming: StreamingTexture, pixels: bytes) -> bool
     if not _initialized or streaming is None:
         return False
 
+    if not isinstance(pixels, bytes):
+        view = memoryview(pixels)
+        if not view.c_contiguous:
+            return False
+        pixels = view.cast("B")
     if len(pixels) != streaming._buffer_size:
-        print(f"Pixel data size mismatch: expected {streaming._buffer_size}, got {len(pixels)}")
         return False
 
     # Flush any pending raylib draws

@@ -626,7 +626,9 @@ def create_streaming_texture(
     _unsupported("create_streaming_texture")
 
 
-def update_streaming_texture(streaming: object, pixels: bytes) -> bool:
+def update_streaming_texture(
+    streaming: object, pixels: bytes | bytearray | memoryview
+) -> bool:
     _unsupported("update_streaming_texture")
 
 

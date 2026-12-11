@@ -445,7 +445,9 @@ class Renderer2D(Protocol):
         """Create a texture handle optimized for frequent pixel uploads."""
         ...
 
-    def update_streaming_texture(self, streaming: object, pixels: bytes) -> bool:
+    def update_streaming_texture(
+        self, streaming: object, pixels: bytes | bytearray | memoryview
+    ) -> bool:
         """Upload a new pixel buffer into a streaming texture."""
         ...
 

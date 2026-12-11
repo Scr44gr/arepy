@@ -1392,7 +1392,7 @@ def create_streaming_texture(
 
 
 def update_streaming_texture(
-    streaming: _streaming.StreamingTexture, pixels: bytes
+    streaming: _streaming.StreamingTexture, pixels: bytes | bytearray | memoryview
 ) -> bool:
     """
     Update a streaming texture with new pixel data using PBO double buffering.
