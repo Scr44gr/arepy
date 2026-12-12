@@ -1,5 +1,6 @@
 from ..arepy_imgui import imgui
 from ..bundle.components.camera import Camera2D
+from ..bundle.components.light_2d import Light2D
 from ..ecs import World
 from ..event_manager import Event, EventManager
 from ..profiling import Profiler
@@ -25,6 +26,9 @@ from .renderer import (
     TextureFilter,
 )
 from .renderer.renderer_2d import Renderer2D
+from .renderer.material_2d import Material2D
+from .renderer.lights_2d import LightBatch2D
+from .renderer.pixel_buffer import PixelBuffer
 from .renderer.renderer_3d import ArepyMaterial, ArepyMesh, ArepyModel, Renderer3D
 from .time import FixedTime, Time, TimerHandle, Timers
 
@@ -34,6 +38,10 @@ __all__ = [
     "WindowFlag",
     "CursorType",
     "Renderer2D",
+    "Material2D",
+    "Light2D",
+    "LightBatch2D",
+    "PixelBuffer",
     "Renderer3D",
     "Color",
     "Rect",

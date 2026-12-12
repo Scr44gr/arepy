@@ -46,6 +46,7 @@ class ArepyShader:
         self.shader_id = shader_id
         self._ref_shader: object = None
         self._uniform_locations: dict[str, int] = {}
+        self._material_values: dict[str, object] = {}
 
     def unload(self) -> None: ...
 

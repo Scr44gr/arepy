@@ -33,6 +33,16 @@ class Renderer2D(Protocol):
     """
 
     # Texture methods
+    def create_pixel_texture(self, pixels: NDArray[np.uint8]) -> ArepyTexture: ...
+
+    def update_pixel_texture(
+        self, texture: ArepyTexture, x: int, y: int, pixels: NDArray[np.uint8]
+    ) -> None: ...
+
+    def set_shader_array(
+        self, shader: ArepyShader, uniform_type: ShaderUniformType, name: str, values: np.ndarray
+    ) -> None: ...
+
     def create_render_texture(self, width: int, height: int) -> ArepyTexture:
         """Create an off-screen texture you can render into."""
         ...

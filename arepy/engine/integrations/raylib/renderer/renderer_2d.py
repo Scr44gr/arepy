@@ -179,6 +179,7 @@ def unload_shader(shader: ArepyShader) -> None:
     """Unload a shader and clear cached uniform locations."""
     rl.UnloadShader(shader._ref_shader)  # type: ignore[arg-type]
     shader._uniform_locations.clear()
+    shader._material_values.clear()
     shader._ref_shader = None
 
 
@@ -199,6 +200,7 @@ def set_shader_value(
     value: ShaderValue,
 ) -> None:
     """Set a shader uniform by name and cache its backend location."""
+    shader._material_values.pop(name, None)
     location = _get_shader_location(shader, name)
 
     if uniform_type is ShaderUniformType.SAMPLER2D:
@@ -256,6 +258,77 @@ def set_shader_value(
         return
 
     raise ValueError(f"Unsupported shader uniform type: {uniform_type!r}")
+
+
+def set_shader_array(
+    shader: ArepyShader, uniform_type: ShaderUniformType, name: str, values: np.ndarray
+) -> None:
+    """Upload all rows in a single Raylib call."""
+    size = _FLOAT_UNIFORM_LENGTHS.get(uniform_type) or _INT_UNIFORM_LENGTHS.get(
+        uniform_type
+    )
+    if size is None or values.ndim != 2 or values.shape[1] != size or not len(values):
+        raise ValueError("Invalid uniform array shape or type")
+    dtype = np.float32 if uniform_type in _FLOAT_UNIFORM_LENGTHS else np.int32
+    data = np.require(values, dtype=dtype, requirements=("C", "ALIGNED"))
+    shader._material_values.pop(name, None)
+    rl.SetShaderValueV(
+        shader._ref_shader,
+        _get_shader_location(shader, name),
+        rl.ffi.from_buffer(data),
+        _SHADER_UNIFORM_TYPE_MAP[uniform_type],
+        len(data),
+    )
+
+
+def create_pixel_texture(pixels: np.ndarray) -> ArepyTexture:
+    """Upload an unsigned byte R8 or RGBA8 image without taking ownership."""
+    if (
+        pixels.dtype != np.uint8
+        or not pixels.flags.c_contiguous
+        or pixels.ndim not in (2, 3)
+        or min(pixels.shape) < 1
+        or (pixels.ndim == 3 and pixels.shape[2] != 4)
+    ):
+        raise ValueError("Expected a contiguous uint8 R8 or RGBA8 image")
+    h, w = pixels.shape[:2]
+    fmt = (
+        rl.PIXELFORMAT_UNCOMPRESSED_GRAYSCALE
+        if pixels.ndim == 2
+        else rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+    )
+    data = rl.ffi.from_buffer(pixels)
+    image = rl.ffi.new("Image *", (data, w, h, 1, fmt))
+    native = rl.LoadTextureFromImage(image[0])
+    if not native.id:
+        raise RuntimeError("Pixel texture allocation failed")
+    texture = ArepyTexture(native.id, (w, h))
+    texture._ref_texture = native
+    set_texture_filter(texture, TextureFilter.NEAREST)
+    return texture
+
+
+def update_pixel_texture(
+    texture: ArepyTexture, x: int, y: int, pixels: np.ndarray
+) -> None:
+    ref = texture._ref_texture
+    if ref is None or pixels.dtype != np.uint8 or not pixels.flags.c_contiguous:
+        raise ValueError("Expected a live texture and contiguous uint8 pixels")
+    if ref.format == rl.PIXELFORMAT_UNCOMPRESSED_GRAYSCALE:
+        valid = pixels.ndim == 2
+    else:
+        valid = (
+            ref.format == rl.PIXELFORMAT_UNCOMPRESSED_R8G8B8A8
+            and pixels.ndim == 3
+            and pixels.shape[2] == 4
+        )
+    if not valid:
+        raise ValueError("Pixel format does not match texture")
+    h, w = pixels.shape[:2]
+    if min(w, h) <= 0 or min(x, y) < 0 or x + w > ref.width or y + h > ref.height:
+        raise ValueError("Update lies outside texture")
+    rl.rlDrawRenderBatchActive()
+    rl.UpdateTextureRec(ref, (x, y, w, h), rl.ffi.from_buffer(pixels))
 
 
 def create_render_texture(width: int, height: int) -> ArepyTexture:

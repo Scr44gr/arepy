@@ -272,6 +272,18 @@ def measure_text_ex(
     return (float(measure_text(text, int(font_size))), float(font_size))
 
 
+def create_pixel_texture(pixels):
+    _unsupported("create_pixel_texture")
+
+
+def update_pixel_texture(texture, x, y, pixels):
+    _unsupported("update_pixel_texture")
+
+
+def set_shader_array(shader, uniform_type, name, values):
+    _unsupported("set_shader_array")
+
+
 def create_render_texture(width: int, height: int) -> ArepyTexture:
     raise NotImplementedError("Render textures are not available in the web backend yet.")
 
