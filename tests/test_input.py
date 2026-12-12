@@ -1,6 +1,6 @@
 import pytest
 
-from arepy import GamepadAxis, GamepadButton, GamepadDeviceType
+from arepy import GamepadAxis, GamepadButton, GamepadDeviceType, Key
 from arepy.engine.integrations.raylib.input import input_repository
 
 
@@ -125,6 +125,39 @@ def test_pool_events_polls_the_desktop_backend(monkeypatch) -> None:
 
     assert input_repository.pool_events() is None
     assert fake_rl.poll_input_calls == 1
+
+
+def test_shortcuts_survive_a_complete_tap_between_polls(monkeypatch) -> None:
+    queued = iter((Key.F6.value, 999, Key.G.value, Key.F6.value, 0))
+    fake = FakeRaylib()
+    fake.GetKeyPressed = lambda: next(queued)
+    fake.IsKeyPressed = fake.IsKeyReleased = lambda code: False
+    fake.IsKeyUp = lambda code: code != Key.G.value
+    fake.IsKeyDown = lambda code: code == Key.G.value
+    monkeypatch.setattr(input_repository, "rl", fake)
+    input_repository.pool_events()
+
+    assert input_repository.is_key_pressed(Key.F6)
+    assert not input_repository.is_key_down(Key.F6)
+    assert input_repository.is_key_released(Key.F6)
+    assert not input_repository.is_key_released(Key.G)
+    assert next(input_repository.get_keys_pressed()) == Key.F6
+    assert list(input_repository.get_keys_pressed()) == [Key.G, Key.F6]
+    assert list(input_repository.get_keys_pressed()) == []
+    assert input_repository.is_key_pressed(Key.F6)
+
+    queued = iter((0,))
+    input_repository._finish_frame()
+    assert not input_repository.is_key_pressed(Key.F6)
+    assert not input_repository.is_key_released(Key.F6)
+    assert input_repository.is_key_down(Key.G)
+    assert not input_repository.is_key_pressed(Key.G)
+
+    queued = iter((0,))
+    fake.IsKeyPressed = lambda code: code == Key.ENTER.value
+    input_repository.pool_events()
+    assert input_repository.is_key_pressed(Key.ENTER)
+    input_repository._finish_frame()
 
 
 def test_get_available_gamepads_returns_connected_slots(monkeypatch) -> None:

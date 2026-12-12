@@ -1,9 +1,10 @@
 import asyncio
 import json
+from collections.abc import Callable
 from os import PathLike
 from pathlib import Path
 from types import BuiltinFunctionType, FunctionType, MethodType, ModuleType
-from typing import Any, Callable, Dict, Optional, Type, TypeVar, cast, overload
+from typing import Any, Dict, Optional, Type, TypeVar, cast, overload
 
 from arepy.ecs.world import World
 from arepy.engine.audio import AudioDevice
@@ -12,12 +13,12 @@ from arepy.engine.input import Input
 from ..asset_store import AssetStore
 from ..ecs.systems import SystemPipeline
 from ..event_manager import EventManager
+from ..platform import is_web
 from ..profiling import Profiler
 from .display import Display, WindowFlag
 from .renderer.renderer_2d import Renderer2D
 from .renderer.renderer_3d import Renderer3D
 from .time import Time
-from ..platform import is_web
 
 T = TypeVar("T")
 _IS_WEB = is_web()
@@ -58,14 +59,10 @@ class ArepyEngine:
         self.renderer_2d = dependencies().renderer_repository
         self.renderer_3d = dependencies().renderer_3d_repository
         self.input = dependencies().input_repository
-        self._finish_input_frame: Optional[Callable[[], None]] = None
-        if _IS_WEB:
-            try:
-                self._finish_input_frame = cast(Any, self.input)._finish_frame
-            except AttributeError:
-                # Third-party web backends written before this internal hook
-                # remain valid; only the built-in adapter needs finalization.
-                pass
+        # Backends can keep input edges alive through every pipeline in a frame.
+        self._finish_input_frame: Callable[[], None] | None = getattr(
+            self.input, "_finish_frame", None
+        )
         self.audio_device = dependencies().audio_device_repository
         self._global_resources: Dict[str, Any] = {}
         self._register_global_resource(Display.__name__, self.display)

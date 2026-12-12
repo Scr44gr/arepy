@@ -1,4 +1,4 @@
-from typing import Iterator
+from collections.abc import Iterator
 
 import raylib as rl
 
@@ -47,6 +47,28 @@ _GAMEPAD_VIBRATION_WARNING_MARKERS = (
 )
 
 _gamepad_vibration_support_cache: tuple[int, bool] | None = None
+_KEY_BY_CODE = {key.value: key for key in Key}
+_frame_presses: list[int] = []
+_press_cursor = 0
+_queue_read = False
+
+
+def _read_presses() -> list[int]:
+    # A complete tap between polls leaves both key states up. Raylib still
+    # queues the press. Read the queue once, independently of iterator use.
+    global _queue_read
+    if not _queue_read:
+        while code := rl.GetKeyPressed():
+            _frame_presses.append(code)
+        _queue_read = True
+    return _frame_presses
+
+
+def _finish_frame() -> None:
+    global _press_cursor, _queue_read
+    _frame_presses.clear()
+    _press_cursor = 0
+    _queue_read = False
 
 
 def _coerce_gamepad_name(raw_name: object) -> str | None:
@@ -123,8 +145,9 @@ def _is_gamepad_vibration_backend_supported() -> bool:
 
 
 def is_key_pressed(key: Key) -> bool:
-    """Check if a key is pressed."""
-    return rl.IsKeyPressed(key.value)
+    """Include taps that ended before the current poll."""
+    code = key.value
+    return code in _read_presses() or rl.IsKeyPressed(code)
 
 
 def is_key_down(key: Key) -> bool:
@@ -141,7 +164,8 @@ def is_key_released(key: Key) -> bool:
     Returns:
         bool: True if the key is released.
     """
-    return rl.IsKeyReleased(key.value)
+    code = key.value
+    return rl.IsKeyReleased(code) or (code in _read_presses() and rl.IsKeyUp(code))
 
 
 def is_key_up(key: Key) -> bool:
@@ -157,9 +181,14 @@ def is_key_up(key: Key) -> bool:
 
 
 def get_keys_pressed() -> Iterator[Key]:
-    """Get the keys that are pressed."""
-    while (key := rl.GetKeyPressed()) != 0:
-        yield Key(key)
+    """Drain recognized key presses in order without consuming edge queries."""
+    global _press_cursor
+    presses = _read_presses()
+    while _press_cursor < len(presses):
+        key = _KEY_BY_CODE.get(presses[_press_cursor])
+        _press_cursor += 1
+        if key is not None:
+            yield key
 
 
 def get_char_pressed() -> int:
@@ -302,3 +331,4 @@ def set_exit_key(key: Key) -> None:
 def pool_events() -> None:
     """Poll the events."""
     rl.PollInputEvents()
+    _finish_frame()

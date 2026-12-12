@@ -143,9 +143,8 @@ def make_fake_dependencies(with_imgui: bool = True):
 
 
 class TestEngineWorldLifecycle:
-    def test_web_input_edges_are_finished_after_the_complete_frame(
-        self, monkeypatch
-    ):
+    @pytest.mark.parametrize("web", [False, True])
+    def test_input_edges_are_finished_after_the_complete_frame(self, monkeypatch, web):
         calls: list[str] = []
 
         class TrackingInput(FakeInput):
@@ -155,7 +154,7 @@ class TestEngineWorldLifecycle:
         dependencies = make_fake_dependencies()
         dependencies.input_repository = TrackingInput()
         monkeypatch.setattr("arepy.container.dependencies", lambda: dependencies)
-        monkeypatch.setattr("arepy.engine.engine._IS_WEB", True)
+        monkeypatch.setattr("arepy.engine.engine._IS_WEB", web)
 
         engine = ArepyEngine()
         world = engine.create_world("main")
