@@ -7,8 +7,8 @@ import numpy as np
 from numpy.typing import NDArray
 from raylib import ffi, rl
 
-from arepy.engine.renderer import ArepyTexture, Color
-from arepy.engine.renderer.texture_atlas import TextureBatchGroup
+from arepy.engine.renderer import ArepyTexture
+from arepy.engine.renderer.texture_atlas import BatchTint, TextureBatchGroup
 
 _native_module: Any | None = None
 _native_checked = False
@@ -59,6 +59,7 @@ def _initialize_native_backend() -> None:
 
 
 _initialize_native_backend()
+SUPPORTS_RGBA = bool(getattr(_native_module, "BATCH_RGBA", False))
 
 
 def is_available() -> bool:
@@ -74,7 +75,7 @@ def draw_texture_batch_group(
     origin_x: NDArray[np.float64],
     origin_y: NDArray[np.float64],
     rotation: NDArray[np.float64],
-    color: Color,
+    color: BatchTint,
 ) -> None:
     draw_texture_batch = _draw_texture_batch
     if draw_texture_batch is None:
@@ -101,7 +102,9 @@ def draw_texture_batch_group(
         _as_float64_array(origin_x),
         _as_float64_array(origin_y),
         _as_float64_array(rotation),
-        (color.r, color.g, color.b, color.a),
+        color
+        if isinstance(color, np.ndarray)
+        else (color.r, color.g, color.b, color.a),
     )
 
 

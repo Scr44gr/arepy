@@ -19,10 +19,12 @@ from arepy.engine.renderer import (
     TextureFilter,
 )
 from arepy.engine.renderer.texture_atlas import (
+    BatchTint,
     TextureAtlas,
     TextureAtlasCollection,
     TextureAtlasRegion,
     TextureBatchLayout,
+    validate_batch_tint,
 )
 
 if TYPE_CHECKING:
@@ -129,15 +131,18 @@ def draw_texture_batch(
     origin_x: object,
     origin_y: object,
     rotation: object,
-    color: Color,
+    color: BatchTint,
 ) -> None:
+    color = validate_batch_tint(color, len(layout.default_dest_height))
+    per_sprite = isinstance(color, np.ndarray)
+    columns = 12 if per_sprite else 11
     for group in layout.groups:
         indices = group.entity_indices
         count = len(indices)
         buffer_key = id(group)
         packed = _batch_buffers.get(buffer_key)
-        if packed is None or len(packed) != count:
-            packed = np.empty((count, 11), dtype=np.float32)
+        if packed is None or packed.shape != (count, columns):
+            packed = np.empty((count, columns), dtype=np.float32)
             _batch_buffers[buffer_key] = packed
 
         packed[:, 0] = group.source_x
@@ -160,10 +165,14 @@ def draw_texture_batch(
             packed[:, 8] = origin_x[indices]
             packed[:, 9] = origin_y[indices]
             packed[:, 10] = rotation[indices]
+        if per_sprite:
+            packed[:, 11] = (
+                color[:, 3] if group.uses_dense_entity_order else color[indices, 3]
+            )
         arepyRuntime.drawBatchPacked(
             group.texture._ref_texture,
             packed,
-            color.a,
+            255 if per_sprite else color.a,
         )
 
 

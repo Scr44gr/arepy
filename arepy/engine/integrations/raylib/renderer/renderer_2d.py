@@ -25,9 +25,11 @@ from arepy.engine.renderer import (
     TextureFilter,
 )
 from arepy.engine.renderer.texture_atlas import (
+    BatchTint,
     TextureAtlasCollection,
     TextureBatchLayout,
     build_texture_atlas as build_raylib_texture_atlas,
+    validate_batch_tint,
 )
 
 if TYPE_CHECKING:
@@ -493,7 +495,7 @@ def draw_texture_batch(
     origin_x: NDArray[np.float64],
     origin_y: NDArray[np.float64],
     rotation: NDArray[np.float64],
-    color: Color,
+    color: BatchTint,
 ) -> None:
     if not atlases.atlases:
         raise RuntimeError("draw_texture_batch requires at least one texture atlas.")
@@ -510,6 +512,7 @@ def draw_texture_batch(
         raise ValueError(
             "draw_texture_batch requires destination, origin, and rotation views with the same length."
         )
+    color = validate_batch_tint(color, entity_count)
     if not layout.groups:
         return
 

@@ -7,7 +7,7 @@ import numpy as np
 from numpy.typing import NDArray
 
 from ...bundle.components import Sprite
-from . import ArepyTexture, TextureFilter
+from . import ArepyTexture, Color, TextureFilter
 
 _ffi: object | None = None
 _rl: object | None = None
@@ -19,6 +19,16 @@ if TYPE_CHECKING:
 Float32Array = NDArray[np.float32]
 Float64Array = NDArray[np.float64]
 Int64Array = NDArray[np.int64]
+BatchTint = Color | NDArray[np.uint8]
+
+
+def validate_batch_tint(color: BatchTint, count: int) -> BatchTint:
+    """Keep per-sprite RGBA in destination order across all atlas pages."""
+    if not isinstance(color, np.ndarray):
+        return color
+    if color.dtype != np.uint8 or color.shape != (count, 4):
+        raise ValueError("Per-sprite RGBA must be a (entity_count, 4) uint8 array.")
+    return np.ascontiguousarray(color)
 
 
 @dataclass(frozen=True, slots=True)

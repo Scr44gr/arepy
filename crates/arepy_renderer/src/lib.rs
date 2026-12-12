@@ -1,6 +1,8 @@
 //! Native rendering helpers for Arepy's texture-atlas drawing path.
 
-use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
+use numpy::{
+    PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyReadonlyArray2, PyUntypedArrayMethods,
+};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::mem;
@@ -150,6 +152,12 @@ fn batch_validation_py_error(error: BatchValidationError) -> PyErr {
     PyValueError::new_err(message)
 }
 
+#[derive(FromPyObject)]
+enum BatchTint<'py> {
+    Uniform((u8, u8, u8, u8)),
+    PerSprite(PyReadonlyArray2<'py, u8>),
+}
+
 #[pyfunction]
 #[expect(
     clippy::too_many_arguments,
@@ -173,7 +181,7 @@ fn draw_texture_batch(
     origin_x: PyReadonlyArray1<'_, f64>,
     origin_y: PyReadonlyArray1<'_, f64>,
     rotation: PyReadonlyArray1<'_, f64>,
-    color_rgba: (u8, u8, u8, u8),
+    color_rgba: BatchTint<'_>,
 ) -> PyResult<()> {
     let fns = render_backend_fns()?;
 
@@ -212,15 +220,32 @@ fn draw_texture_batch(
         mipmaps: texture_mipmaps,
         format: texture_format,
     };
-    let color = Color {
-        r: color_rgba.0,
-        g: color_rgba.1,
-        b: color_rgba.2,
-        a: color_rgba.3,
+    let uniform;
+    let (colors, stride) = match &color_rgba {
+        &BatchTint::Uniform((r, g, b, a)) => {
+            uniform = [r, g, b, a];
+            (&uniform[..], 0)
+        }
+        BatchTint::PerSprite(rgba) => {
+            if rgba.shape() != [dest_x.len(), 4] || !rgba.is_c_contiguous() {
+                return Err(PyValueError::new_err(
+                    "Per-sprite RGBA must be a C-contiguous (entity_count, 4) uint8 array.",
+                ));
+            }
+            (rgba.as_slice()?, 4)
+        }
     };
 
     for (index, &raw_entity_index) in entity_indices.iter().enumerate() {
         let entity_index = raw_entity_index as usize;
+        // Tints follow the destination, even when an atlas group is sparse.
+        let i = entity_index * stride;
+        let color = Color {
+            r: colors[i],
+            g: colors[i + 1],
+            b: colors[i + 2],
+            a: colors[i + 3],
+        };
 
         // SAFETY: `validate_batch_inputs` established that every source array contains
         // `index`, every draw view contains `entity_index`, and the signed-to-unsigned
@@ -344,6 +369,7 @@ fn integrate_particles(data: &mut [f64], count: usize, dt: f64, gx: f64, gy: f64
 
 #[pymodule(gil_used = true)]
 fn arepy_renderer(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
+    module.add("BATCH_RGBA", true)?;
     module.add_function(wrap_pyfunction!(configure_render_backend, module)?)?;
     module.add_function(wrap_pyfunction!(draw_texture_batch, module)?)?;
     module.add_function(wrap_pyfunction!(advance_axis, module)?)?;

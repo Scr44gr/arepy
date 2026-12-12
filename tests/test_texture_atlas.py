@@ -1,18 +1,81 @@
+import runpy
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
 import pytest
 
 from arepy.asset_store import AssetStore
 from arepy.bundle.components import Sprite
-from arepy.engine.renderer import ArepyTexture
+from arepy.engine.renderer import ArepyTexture, Color
 from arepy.engine.renderer.texture_atlas import (
     TextureAtlas,
     TextureAtlasCollection,
     TextureAtlasRegion,
     _pack_texture_pages,
+    validate_batch_tint,
 )
 
 
 def _make_texture(texture_id: int, size: tuple[int, int]) -> ArepyTexture:
     return ArepyTexture(texture_id, size)
+
+
+def test_batch_tint_accepts_uniform_and_packed_or_strided_per_sprite_rgba():
+    color = Color(30, 40, 50, 255)
+    assert validate_batch_tint(color, 2) is color
+    data = np.arange(16, dtype=np.uint8).reshape(4, 4)
+    assert validate_batch_tint(data, 4) is data
+    packed = validate_batch_tint(data[::-2], 2)
+    assert packed.flags.c_contiguous
+    np.testing.assert_array_equal(packed, data[[3, 1]])
+    for bad in (data[:1], data[:, :3], data.astype(float), data.ravel()):
+        with pytest.raises(ValueError, match="RGBA"):
+            validate_batch_tint(bad, 4)
+
+
+def test_native_batch_checks_tints_before_drawing_even_for_empty_groups():
+    native = pytest.importorskip("arepy.arepy_renderer")
+    from arepy.engine.integrations.raylib.renderer import native_batch
+
+    assert native_batch.SUPPORTS_RGBA
+    # No vertices are submitted. This works without a window or GL context.
+    indices = np.empty(0, dtype=np.int64)
+    src = np.empty(0, dtype=np.float32)
+    dest = np.zeros(3, dtype=np.float64)
+    args = (0, 1, 1, 1, 7, indices, *([src] * 4), *([dest] * 7))
+    native.draw_texture_batch(*args, (1, 2, 3, 4))
+    rgba = np.zeros((3, 4), dtype=np.uint8)
+    native.draw_texture_batch(*args, rgba)
+    for bad in (rgba[1:], rgba[:, :3], np.asfortranarray(rgba)):
+        with pytest.raises(ValueError, match="RGBA"):
+            native.draw_texture_batch(*args, bad)
+
+
+def test_web_batch_preserves_per_sprite_alpha_when_atlas_groups_reorder(monkeypatch):
+    calls = []
+
+    def draw(texture, packed, alpha):
+        calls.append((packed.copy(), alpha))
+
+    runtime = SimpleNamespace(drawBatchPacked=draw)
+    monkeypatch.setitem(sys.modules, "js", SimpleNamespace(arepyRuntime=runtime))
+    backend = runpy.run_path(
+        str(Path(__file__).parents[1] / "arepy/engine/integrations/web/renderer_2d.py")
+    )
+    pages = tuple(TextureAtlas(_make_texture(i, (8, 8)), i, (8, 8)) for i in range(2))
+    atlas = TextureAtlasCollection(
+        pages, {s: TextureAtlasRegion(i, 0, 0, 8, 8) for i, s in enumerate("ab")}
+    )
+    layout = atlas.get_batch_layout([Sprite(s, (0, 0, 8, 8), 0) for s in "aba"])
+    args = (atlas, layout, *([np.zeros(3)] * 7))
+    rgba = np.zeros((3, 4), dtype=np.uint8)
+    rgba[:, 3] = [80, 90, 100]
+    backend["draw_texture_batch"](*args, rgba)
+    backend["draw_texture_batch"](*args, Color(1, 2, 3, 117))
+    assert [packed[:, 11].tolist() for packed, _ in calls[:2]] == [[80, 100], [90]]
+    assert all(packed.shape[1] == 11 and alpha == 117 for packed, alpha in calls[2:])
 
 
 def test_pack_texture_pages_spills_when_page_is_full() -> None:

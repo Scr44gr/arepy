@@ -263,10 +263,11 @@ module.main()
     drawBatchPacked(image, packedProxy, alphaByte) {
       const view=packedProxy.getBuffer("f32");
       try {
-        if(!view.c_contiguous || view.ndim !== 2 || view.shape[1] !== 11) throw new Error("Invalid Arepy packed batch");
-        const data=view.data, start=view.offset, count=view.shape[0], stride=11;
+        if(!view.c_contiguous || view.ndim !== 2 || ![11,12].includes(view.shape[1])) throw new Error("Invalid Arepy packed batch");
+        const data=view.data, start=view.offset, count=view.shape[0], stride=view.shape[1];
         ctx.save(); ctx.globalAlpha=alphaByte/255;
         for(let i=0, base=start;i<count;i++,base+=stride){
+          if(stride===12) ctx.globalAlpha=data[base+11]/255;
           const angle=data[base+10], dx=data[base+4], dy=data[base+5], ox=data[base+8], oy=data[base+9];
           if(angle===0) ctx.drawImage(image,data[base],data[base+1],data[base+2],data[base+3],dx-ox,dy-oy,data[base+6],data[base+7]);
           else { ctx.save();ctx.translate(dx,dy);ctx.rotate(angle*Math.PI/180);ctx.drawImage(image,data[base],data[base+1],data[base+2],data[base+3],-ox,-oy,data[base+6],data[base+7]);ctx.restore(); }

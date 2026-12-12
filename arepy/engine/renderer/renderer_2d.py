@@ -17,7 +17,7 @@ from . import (
     ShaderValue,
     TextureFilter,
 )
-from .texture_atlas import TextureAtlasCollection, TextureBatchLayout
+from .texture_atlas import BatchTint, TextureAtlasCollection, TextureBatchLayout
 
 if TYPE_CHECKING:
     from ...asset_store import AssetStore
@@ -142,9 +142,12 @@ class Renderer2D(Protocol):
         origin_x: FloatBatchView,
         origin_y: FloatBatchView,
         rotation: FloatBatchView,
-        color: Color,
+        color: BatchTint,
     ) -> None:
-        """Draw a precomputed atlas-backed sprite batch using NumPy DrawTexturePro views."""
+        """Draw an atlas batch with a shared Color or an (N, 4) uint8 RGBA array.
+
+        Array rows follow the destination views. Canvas uses the alpha channel.
+        """
         ...
 
     def draw_rectangle(self, rect: Rect, color: Color) -> None:
