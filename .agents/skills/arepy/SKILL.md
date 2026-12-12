@@ -1,19 +1,19 @@
 ---
 name: arepy
-description: Diseña, implementa, depura y escala juegos Python con Arepy. Úsala al organizar escenas, entidades, componentes, recursos, sistemas ECS, física con paso fijo, renderizado o pruebas de rendimiento en un proyecto Arepy.
+description: Build, debug, and scale Python games with Arepy. Use when organizing scenes, entities, components, ECS systems, or resources, implementing fixed-step physics or rendering, or profiling an Arepy game.
 ---
 
-# Desarrollar juegos con Arepy
+# Develop games with Arepy
 
-## Antes de cambiar el juego
+## Before changing the game
 
-Localiza el punto de entrada, la creación de mundos, las versiones instaladas y las pruebas de estructura. Comprueba qué implementación se importa con `python -c "import arepy; print(arepy.__file__)"`. Un checkout vecino puede tener funciones que la versión fijada todavía no publica. Conserva rutas públicas, nombres de recursos y contratos de partidas guardadas durante una migración.
+Locate the entry point, world creation code, installed versions, and tests that enforce project structure. Check which package Python loads with `python -c "import arepy; print(arepy.__file__)"`. A sibling checkout may include features unavailable in the pinned release. Preserve public import paths, resource names, and save file compatibility during migrations.
 
-Traza una mecánica completa desde la entrada hasta la presentación. Anota qué sistema escribe el estado, qué consulta lo lee, cuándo se sincroniza y quién libera sus recursos. Ese recorrido determina dónde separar el código.
+Trace one mechanic from input to presentation. Identify which system writes the state, which query reads it, when changes become visible, and who releases the resources. Use that path to decide where to split the code.
 
-## Estructura que puede crecer
+## Organize a growing game
 
-Empieza con los módulos que hagan falta. En un juego con varios mundos esta distribución permite separar las reglas de la integración con el motor.
+Start with the modules the game needs. For a game with several worlds, this layout separates game rules from engine integration.
 
 ```text
 game/
@@ -32,15 +32,15 @@ tests/
   scenes/test_island_lifecycle.py
 ```
 
-- El compositor construye el motor, instala recursos compartidos y elige la escena inicial. La escena registra dependencias y ordena sistemas. Extrae fábricas de entidades, herramientas de desarrollo y datos de escenarios de prueba cuando crezcan.
-- Agrupa por mecánica los datos y las reglas que cambian juntos. Si el repositorio ya reserva `systems/` para puntos de entrada planos, deja allí adaptadores cortos y lleva los cálculos al dominio. Un proyecto organizado por funcionalidad también puede mantener los sistemas junto a sus reglas.
-- Usa `snake_case` para módulos y funciones, `PascalCase` para tipos, sufijos de unidad como `cooldown_seconds` y `speed_px_per_second`. Ejemplos coherentes son `Health`, `DamageApplied`, `resolve_hits_system` y `spawn_enemy`. Mantén estables los identificadores persistentes aunque cambien los nombres visibles.
-- Extrae clases de un `__init__.py` grande por responsabilidad y reexporta las mismas clases. Arepy resuelve recursos por nombre de tipo y rechaza componentes homónimos distintos en un registro. Evita recrear tipos equivalentes o llamar `State` a todos los recursos.
-- Para muchos sistemas, mantén una secuencia ordenada de registros con fase, función y política de pausa. Deriva de ella tanto la instalación como las listas de pausa. La clave es el par fase y función. Conserva el estado ON/OFF anterior al reanudar. Si el orden importa, llama a `world.add_system` en secuencia y evita iterar un conjunto.
+- Use the composer to create the engine, install shared resources, and choose the initial scene. Let the scene register dependencies and order systems. Extract entity factories, developer tools, and test scenario data as they grow.
+- Group data and rules that change together by mechanic. If the repository keeps system entry points in a flat `systems/` directory, keep those adapters small and move calculations into the relevant domain module. A feature-oriented project can keep systems alongside their rules.
+- Use `snake_case` for modules and functions and `PascalCase` for types. Include units in names such as `cooldown_seconds` and `speed_px_per_second`. Names like `Health`, `DamageApplied`, `resolve_hits_system`, and `spawn_enemy` distinguish components, events, systems, and factories. Keep persistent IDs stable when display names change.
+- Split large `__init__.py` files by responsibility and re-export the original classes. Arepy resolves resources by type name and rejects distinct component types with the same name in one registry. Avoid recreating equivalent types or naming every resource `State`.
+- For many systems, keep one ordered sequence of entries containing phase, function, and pause policy. Derive registration and pause lists from it. Identify each entry by its phase and function. Restore each system's previous enabled state on resume. When order matters, call `world.add_system` in sequence and avoid iterating over a set.
 
-## Ejecutar y probar una mecánica
+## Run and test a mechanic
 
-Una consulta selecciona entidades. Los parámetros tipados adicionales reciben recursos. Un mundo sin ventana permite probar la misma función que se registra en el juego.
+A query selects entities. Additional typed parameters receive resources. Use a headless world to test the same function the game registers.
 
 ```python
 from arepy import FixedTime, SystemPipeline, World
@@ -63,22 +63,22 @@ world.step_fixed(3)
 assert life.ticks == 2 and world.fixed_time.tick == 3
 ```
 
-- Lee pulsaciones una vez por fotograma y conserva las órdenes hasta consumirlas. En esta versión INPUT precede a UPDATE, luego se ejecutan cero o más ticks FIXED_UPDATE, callbacks de actualización, RENDER y RENDER_UI. Explicita dependencias dentro de cada fase.
-- Usa `Time.delta_seconds` para presentación y `FixedTime.delta_seconds` para simulación síncrona. Configura la frecuencia con `game.get_resource(Time).fixed_delta_seconds`. Cada tick sincroniza primero los cambios estructurales. Un componente creado al final del tick puede entrar en la consulta del siguiente.
-- `world.fixed_time.paused` solo detiene ticks automáticos. `step_fixed` avanza incluso en pausa y omite eventos, temporizadores, entrada y dibujo. Prueba por separado la integración del fotograma. Para reproducir errores fija la semilla, el orden de órdenes y el número de ticks.
-- Registra la liberación de texturas, shaders, audio y suscripciones junto a su propietario mediante `world.on_shutdown`. Si vuelves al mismo mundo, restablece los recursos liberados. Prueba entrar, salir y volver a entrar.
-- Para entidades heterogéneas usa consultas ECS. Para grandes poblaciones homogéneas mide `BatchQuery` con cambios de composición. Para cuadrículas densas considera un recurso contiguo y una textura dinámica. No retengas vistas prestadas después de un lote nativo.
+- Read button presses once per frame and retain commands until consumed. In this version, INPUT runs before UPDATE, followed by zero or more FIXED_UPDATE ticks, update callbacks, RENDER, and RENDER_UI. Make dependencies within each phase explicit.
+- Use `Time.delta_seconds` for presentation and `FixedTime.delta_seconds` for synchronous simulation. Set the tick interval with `game.get_resource(Time).fixed_delta_seconds`. Each tick starts by synchronizing structural changes. A component created at the end of one tick can match a query in the next.
+- `world.fixed_time.paused` stops automatic ticks only. `step_fixed` advances even while paused and skips events, timers, input, and rendering. Test full-frame integration separately. To reproduce a failure, fix the random seed, command order, and tick count.
+- Register cleanup for textures, shaders, audio, and subscriptions with `world.on_shutdown` alongside the code that owns them. Recreate released resources when returning to the same world. Test entering, leaving, and re-entering.
+- Use ECS queries for heterogeneous entities. For large homogeneous populations, benchmark `BatchQuery` with changes in component composition. For dense grids, consider a contiguous buffer and a dynamic texture. Release borrowed views when the native batch ends.
 
-## Elegir una ruta de dibujo
+## Choose a rendering path
 
-- Para efectos balísticos usa un `ParticleSystem2D` por combinación de textura y tinte. Emite y avanza en ticks, dibuja en RENDER y controla los descartes con `dropped`. Una vista de `active` deja de identificar las mismas partículas después de compactar.
-- Para un mapa de materiales, comparte la matriz uint8 contigua con `PixelBuffer(indexed=True, ...)`. Carga la paleta al cambiar el tema. Envía el rectángulo de píxeles editado con `upload((x, y, w, h))`, omite fotogramas sin cambios y llama a `close()` antes de destruir la ventana.
-- Comparte `Material2D` por combinación de shader y valores. En `LightBatch2D` prioriza las luces relevantes, iguala la capacidad al array GLSL y mide descartes. Usa las coordenadas del shader para posiciones, radios y límites. Estas rutas de textura y shader requieren el backend de escritorio.
+- For ballistic effects, use one `ParticleSystem2D` per texture and tint combination. Emit and advance particles on fixed ticks, draw in RENDER, and monitor `dropped`. After compaction, the same indices in `active` may refer to different particles.
+- For a material map, share a contiguous `uint8` array with `PixelBuffer(indexed=True, ...)`. Update the palette when the theme changes. Upload the edited rectangle with `upload((x, y, w, h))`, skip unchanged frames, and call `close()` before destroying the window.
+- Share a `Material2D` across draws that use the same shader and uniform values. With `LightBatch2D`, put important lights first, match capacity to the GLSL array, and monitor dropped lights. Express positions, radii, and bounds in the shader's coordinate space. These texture and shader features require the desktop backend.
 
-## Diagnosticar y medir
+## Diagnose and measure
 
-Inspecciona `world.debug_snapshot()` en un límite de fotograma. Revisa trabajo pendiente, dependencias ausentes y coincidencias de consultas antes de tocar la sincronización. En versiones anteriores usa `world.get_registry().debug_snapshot()` si está disponible.
+Inspect `world.debug_snapshot()` at a frame boundary. Check pending work, missing dependencies, and query matches before changing synchronization. On older versions, use `world.get_registry().debug_snapshot()` if available.
 
-Activa `game.profiler.enabled = True`, calienta la escena y llama a `game.profiler.reset()`. Compara P50 y P95 en `game.profiler.snapshot()["scopes"]` con la misma carga. Separa `present` del trabajo de simulación. Para aislar un cálculo usa `with game.profiler.scope("combat.resolve"):` con un nombre estable. No sumes intervalos anidados. Captura desde `on_render` con `game.capture_debug("captures/frame", screenshot=True)` si el backend admite PNG. Añade contadores específicos con `world.register_debug_provider` y evita serializar datos privados.
+Set `game.profiler.enabled = True`, warm up the scene, and call `game.profiler.reset()`. Compare P50 and P95 in `game.profiler.snapshot()["scopes"]` under the same workload. Measure `present` separately from simulation. To isolate a calculation, use a stable scope name such as `with game.profiler.scope("combat.resolve"):`. Avoid double-counting nested scopes. If the backend supports PNG, call `game.capture_debug("captures/frame", screenshot=True)` from `on_render`. Register custom counters with `world.register_debug_provider` and keep private data out of snapshots.
 
-Antes de entregar, ejecuta las pruebas afectadas y comprueba la escena real. En cambios de rendimiento compara también resultados funcionales, orden de eventos y coste con el profiler apagado.
+Run the affected tests and verify the actual scene. For performance changes, also compare gameplay outcomes, event order, and timings with profiling disabled.

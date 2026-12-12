@@ -1,4 +1,4 @@
 interface:
   display_name: "Arepy"
-  short_description: "Organiza, prueba y optimiza juegos con Arepy"
-  default_prompt: "Usa $arepy para organizar los sistemas de esta escena y comprobar el paso fijo."
+  short_description: "Organize, test, and optimize games with Arepy"
+  default_prompt: "Use $arepy to organize this scene's systems and verify the fixed timestep."
