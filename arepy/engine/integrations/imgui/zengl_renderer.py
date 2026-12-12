@@ -69,7 +69,15 @@ class ZenglRenderer(BaseOpenGLRenderer):
         self.vertex_buffer_handle = 0
         self.index_buffer_handle = 0
         self.placeholder_texture: zengl.Image | None = None
-        super().__init__()
+        # ZenGL creates an FBO for the placeholder texture. Raylib needs both
+        # targets restored for its first frame and for pre-swap screen captures.
+        draw_target = GL.glGetIntegerv(GL.GL_DRAW_FRAMEBUFFER_BINDING)
+        read_target = GL.glGetIntegerv(GL.GL_READ_FRAMEBUFFER_BINDING)
+        try:
+            super().__init__()
+        finally:
+            GL.glBindFramebuffer(GL.GL_DRAW_FRAMEBUFFER, draw_target)
+            GL.glBindFramebuffer(GL.GL_READ_FRAMEBUFFER, read_target)
 
     def _create_device_objects(self) -> None:
         self.vertex_buffer = self.ctx.buffer(size=1)

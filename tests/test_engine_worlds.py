@@ -302,6 +302,30 @@ class TestEngineWorldLifecycle:
         assert world.get_resource(fake_imgui_module) is fake_imgui_module
         assert received == {"imgui": fake_imgui_module}
 
+    def test_imgui_preserves_distinct_read_and_draw_targets(self, monkeypatch):
+        pytest.importorskip("imgui_bundle")
+        pytest.importorskip("zengl")
+        gl = pytest.importorskip("OpenGL.GL")
+        from arepy.engine.integrations.imgui.zengl_renderer import (
+            BaseOpenGLRenderer,
+            ZenglRenderer,
+        )
+
+        bindings = {gl.GL_READ_FRAMEBUFFER: 5, gl.GL_DRAW_FRAMEBUFFER: 9}
+        targets = {
+            gl.GL_READ_FRAMEBUFFER_BINDING: gl.GL_READ_FRAMEBUFFER,
+            gl.GL_DRAW_FRAMEBUFFER_BINDING: gl.GL_DRAW_FRAMEBUFFER,
+        }
+
+        def create_objects(_renderer):
+            bindings.update({gl.GL_READ_FRAMEBUFFER: 1, gl.GL_DRAW_FRAMEBUFFER: 1})
+
+        monkeypatch.setattr(gl, "glGetIntegerv", lambda key: bindings[targets[key]])
+        monkeypatch.setattr(gl, "glBindFramebuffer", bindings.__setitem__)
+        monkeypatch.setattr(BaseOpenGLRenderer, "__init__", create_objects)
+        ZenglRenderer(ctx=object())
+        assert bindings == {gl.GL_READ_FRAMEBUFFER: 5, gl.GL_DRAW_FRAMEBUFFER: 9}
+
     def test_imgui_backend_preserves_renderer_texture_flag(self, monkeypatch):
         pytest.importorskip("imgui_bundle")
         pytest.importorskip("zengl")
