@@ -3,6 +3,7 @@ import logging
 from collections import deque
 from dataclasses import dataclass, field
 from inspect import isclass, iscoroutinefunction
+from time import perf_counter_ns
 from types import ModuleType
 from typing import Dict, List, Optional, Sequence, Set, Type
 
@@ -555,19 +556,20 @@ class Registry:
                 )
                 continue
             if profiler is not None:
-                with profiler.scope(_scope_name(pipeline, system)):
-                    self._invoke(system, batch_queries)
-            elif not batch_queries and not self.resource_markers[system]:
-                system(*self.queries[system])
-            else:
-                self._invoke(system, batch_queries)
-
-    def _invoke(self, system: System, batch_queries: List[BatchQuery]) -> None:
-        args = self._resolve_system_args(system)
-        try:
-            system(*args)
-        finally:
-            self._flush_batch_queries(batch_queries)
+                start = perf_counter_ns()
+            try:
+                if not batch_queries and not self.resource_markers[system]:
+                    system(*self.queries[system])
+                    continue
+                args = self._resolve_system_args(system)
+                try:
+                    system(*args)
+                finally:
+                    self._flush_batch_queries(batch_queries)
+            finally:
+                if profiler is not None:
+                    elapsed = perf_counter_ns() - start
+                    profiler._record(_scope_name(pipeline, system), elapsed)
 
     def _finish_async_system(
         self, system: System, task: asyncio.Task[None]

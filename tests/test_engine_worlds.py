@@ -555,6 +555,15 @@ def test_public_frame_capture_profiling_and_providers(monkeypatch, tmp_path):
         world.register_debug_provider("score", lambda: 6)
 
     engine.profiler.enabled = True
+    for i in range(600):
+        with engine.profiler.scope(f"load.{i}"):
+            pass
+    engine._ArepyEngine__next_frame()
+    full = engine.profiler.snapshot()
+    assert full["dropped_samples"] > 0
+    assert {"frame", "pipeline.UPDATE", "present"} <= full["scopes"].keys()
+    engine.profiler.reset()
+    assert not engine.profiler.snapshot()["scopes"]
     engine._ArepyEngine__next_frame()
     path = tmp_path / "capture" / "game"
     with pytest.raises(NotImplementedError):
@@ -564,7 +573,7 @@ def test_public_frame_capture_profiling_and_providers(monkeypatch, tmp_path):
     result = engine.capture_debug(path, screenshot=True)
     data = json.loads(result.read_text())
     assert screenshots == [path.with_suffix(".png")]
-    assert data["frame"] == 1 and data["world"]["providers"] == {"score": 5}
+    assert data["frame"] == 2 and data["world"]["providers"] == {"score": 5}
     assert data["world"]["ecs"]["schema"] == "arepy.ecs.v1"
     scopes = data["profile"]["scopes"]
     assert {"frame", "present", "pipeline.UPDATE", "animation"} <= scopes.keys()

@@ -83,7 +83,9 @@ class ArepyEngine:
         self._init_window()
         self._time = Time(self.display.get_time())
         self._register_global_resource(Time.__name__, self._time)
-        self.profiler = Profiler()
+        self.profiler = Profiler(
+            reserved=("frame", "present", *(f"pipeline.{p.name}" for p in SystemPipeline))
+        )
         self._register_global_resource(Profiler.__name__, self.profiler)
 
     def _init_window(self) -> None:
