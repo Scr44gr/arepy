@@ -11,6 +11,24 @@ from arepy.engine.renderer.renderer_2d import Renderer2D
 from arepy.engine.time import Time, Timers
 
 
+def test_raylib_uses_config_flags_before_window_creation(monkeypatch):
+    from arepy.engine.integrations.raylib.display import display_repository
+
+    calls = []
+    ready = False
+    backend = SimpleNamespace(
+        IsWindowReady=lambda: ready,
+        SetConfigFlags=lambda flags: calls.append(("initial", flags)),
+        SetWindowState=lambda flags: calls.append(("live", flags)),
+    )
+    monkeypatch.setattr(display_repository, "rl", backend)
+    display_repository.set_window_state(0)
+    display_repository.set_window_state(4)
+    ready = True
+    display_repository.set_window_state(8)
+    assert calls == [("initial", 4), ("live", 8)]
+
+
 class FakeDisplay:
     def __init__(self):
         self._should_close = False

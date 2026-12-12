@@ -124,7 +124,12 @@ def set_window_max_size(width: int, height: int) -> None:
 
 
 def set_window_state(flags: int) -> None:
-    rl.SetWindowState(flags)
+    if not flags:
+        return
+    if rl.IsWindowReady():
+        rl.SetWindowState(flags)
+    else:
+        rl.SetConfigFlags(flags)
 
 
 def clear_window_state(flags: int) -> None:
