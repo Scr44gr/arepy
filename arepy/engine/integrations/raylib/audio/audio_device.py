@@ -9,6 +9,11 @@ def init_device() -> None:
     rl.InitAudioDevice()
 
 
+def is_device_ready() -> bool:
+    """Return whether the desktop backend has an audio output."""
+    return bool(rl.IsAudioDeviceReady())
+
+
 def load_sound(path: PathLike[str]) -> ArepySound:
     return ArepySound(rl.LoadSound(str(path).encode("utf-8")))
 
@@ -35,6 +40,11 @@ def set_sound_pitch(sound: ArepySound, pitch: float) -> None:
 
 def set_sound_volume(sound: ArepySound, volume: float) -> None:
     rl.SetSoundVolume(sound._ref, volume)  # type: ignore
+
+
+def set_sound_pan(sound: ArepySound, pan: float) -> None:
+    """Position a voice on the stereo field. Zero is the centre."""
+    rl.SetSoundPan(sound._ref, max(-1.0, min(1.0, pan)))
 
 
 def unload_sound(sound: ArepySound) -> None:
@@ -94,6 +104,11 @@ def resume_music(music: ArepyMusic) -> None:
 
 def set_music_volume(music: ArepyMusic, volume: float) -> None:
     rl.SetMusicVolume(music._ref, volume)  # type: ignore
+
+
+def set_music_pan(music: ArepyMusic, pan: float) -> None:
+    """Balance a stereo stream without restarting playback."""
+    rl.SetMusicPan(music._ref, max(-1.0, min(1.0, pan)))
 
 
 def set_music_pitch(music: ArepyMusic, pitch: float) -> None:
