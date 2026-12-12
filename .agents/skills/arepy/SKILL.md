@@ -69,6 +69,12 @@ assert life.ticks == 2 and world.fixed_time.tick == 3
 - Registra la liberación de texturas, shaders, audio y suscripciones junto a su propietario mediante `world.on_shutdown`. Si vuelves al mismo mundo, restablece los recursos liberados. Prueba entrar, salir y volver a entrar.
 - Para entidades heterogéneas usa consultas ECS. Para grandes poblaciones homogéneas mide `BatchQuery` con cambios de composición. Para cuadrículas densas considera un recurso contiguo y una textura dinámica. No retengas vistas prestadas después de un lote nativo.
 
+## Elegir una ruta de dibujo
+
+- Para efectos balísticos usa un `ParticleSystem2D` por combinación de textura y tinte. Emite y avanza en ticks, dibuja en RENDER y controla los descartes con `dropped`. Una vista de `active` deja de identificar las mismas partículas después de compactar.
+- Para un mapa de materiales, comparte la matriz uint8 contigua con `PixelBuffer(indexed=True, ...)`. Carga la paleta al cambiar el tema. Envía el rectángulo de píxeles editado con `upload((x, y, w, h))`, omite fotogramas sin cambios y llama a `close()` antes de destruir la ventana.
+- Comparte `Material2D` por combinación de shader y valores. En `LightBatch2D` prioriza las luces relevantes, iguala la capacidad al array GLSL y mide descartes. Usa las coordenadas del shader para posiciones, radios y límites. Estas rutas de textura y shader requieren el backend de escritorio.
+
 ## Diagnosticar y medir
 
 Inspecciona `world.debug_snapshot()` en un límite de fotograma. Revisa trabajo pendiente, dependencias ausentes y coincidencias de consultas antes de tocar la sincronización. En versiones anteriores usa `world.get_registry().debug_snapshot()` si está disponible.

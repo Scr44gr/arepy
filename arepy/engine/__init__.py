@@ -29,6 +29,7 @@ from .renderer.renderer_2d import Renderer2D
 from .renderer.material_2d import Material2D
 from .renderer.lights_2d import LightBatch2D
 from .renderer.pixel_buffer import PixelBuffer
+from .particles import ParticleSystem2D
 from .renderer.renderer_3d import ArepyMaterial, ArepyMesh, ArepyModel, Renderer3D
 from .time import FixedTime, Time, TimerHandle, Timers
 
@@ -42,6 +43,7 @@ __all__ = [
     "Light2D",
     "LightBatch2D",
     "PixelBuffer",
+    "ParticleSystem2D",
     "Renderer3D",
     "Color",
     "Rect",

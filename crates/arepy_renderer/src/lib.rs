@@ -1,6 +1,6 @@
 //! Native rendering helpers for Arepy's texture-atlas drawing path.
 
-use numpy::{PyArray1, PyArrayMethods, PyReadonlyArray1};
+use numpy::{PyArray1, PyArray2, PyArrayMethods, PyReadonlyArray1, PyUntypedArrayMethods};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use std::mem;
@@ -294,17 +294,77 @@ fn advance_axis(
     Ok(())
 }
 
+/// Integrate packed x/y/vx/vy/lifetime rows and compact live particles in order.
+#[pyfunction]
+fn advance_particles(
+    buffer: &Bound<'_, PyArray2<f64>>,
+    count: usize,
+    dt: f64,
+    gx: f64,
+    gy: f64,
+) -> PyResult<usize> {
+    let shape = buffer.shape();
+    if shape[0] != 5 || shape[1] == 0 || count > shape[1] || !buffer.is_c_contiguous() {
+        return Err(PyValueError::new_err(
+            "Expected a C-contiguous (5, capacity) pool and valid count",
+        ));
+    }
+    if !dt.is_finite() || dt < 0.0 || !gx.is_finite() || !gy.is_finite() {
+        return Err(PyValueError::new_err(
+            "Invalid particle time or acceleration",
+        ));
+    }
+    let mut borrow = buffer
+        .try_readwrite()
+        .map_err(|_| PyValueError::new_err("Expected a writable particle pool"))?;
+    let data = borrow.as_slice_mut()?;
+    Ok(integrate_particles(data, count, dt, gx, gy))
+}
+
+fn integrate_particles(data: &mut [f64], count: usize, dt: f64, gx: f64, gy: f64) -> usize {
+    let stride = data.len() / 5;
+    let mut live = 0;
+    let (dx, dy) = (gx * dt, gy * dt);
+    for i in 0..count {
+        let life = data[4 * stride + i] - dt;
+        if life <= 0.0 {
+            continue;
+        }
+        let vx = data[2 * stride + i];
+        let vy = data[3 * stride + i];
+        data[live] = data[i] + (vx + 0.5 * dx) * dt;
+        data[stride + live] = data[stride + i] + (vy + 0.5 * dy) * dt;
+        data[2 * stride + live] = vx + dx;
+        data[3 * stride + live] = vy + dy;
+        data[4 * stride + live] = life;
+        live += 1;
+    }
+    live
+}
+
 #[pymodule(gil_used = true)]
 fn arepy_renderer(_py: Python<'_>, module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(configure_render_backend, module)?)?;
     module.add_function(wrap_pyfunction!(draw_texture_batch, module)?)?;
     module.add_function(wrap_pyfunction!(advance_axis, module)?)?;
+    module.add_function(wrap_pyfunction!(advance_particles, module)?)?;
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn particles_compact_in_place_and_ignore_inactive_slots() {
+        let mut pool = [1., 2., 3., 1., 2., 3., 1., 2., 3., 1., 2., 3., 0.5, 2., 4.];
+        assert_eq!(integrate_particles(&mut pool, 2, 1., 0., 2.), 1);
+        assert_eq!(
+            [pool[0], pool[3], pool[6], pool[9], pool[12]],
+            [4., 5., 2., 4., 1.]
+        );
+        assert_eq!(pool[14], 4.);
+    }
 
     unsafe extern "C" fn draw_texture_pro_a(
         _texture: Texture,
