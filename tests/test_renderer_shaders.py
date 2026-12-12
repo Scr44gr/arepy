@@ -1,6 +1,7 @@
 from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 
 from arepy.engine import ArepyShader as EngineArepyShader
@@ -294,6 +295,55 @@ def test_set_shader_value_validates_shape_and_type(
             "missing_uniform",
             1.0,
         )
+
+
+def test_uniform_vectors_preserve_numeric_conversion_and_integer_validation(
+    fake_shader_backend: dict[str, object],
+) -> None:
+    put = raylib_renderer_2d.set_shader_value
+    shader = make_shader()
+    put(shader, ShaderUniformType.VEC3, "sun", (1, np.float32(0.5), 0.25))
+    put(shader, ShaderUniformType.IVEC2, "tile", [np.int32(5), 7])
+    put(shader, ShaderUniformType.FLOAT, "speed", 2)
+    with pytest.raises(TypeError):
+        put(shader, ShaderUniformType.INT, "count", 1.5)
+    with pytest.raises(TypeError):
+        put(shader, ShaderUniformType.VEC2, "wind", (1.0, "0.5"))
+    calls = fake_shader_backend["set_shader_value"]
+    assert [call["buffer"]["values"] for call in calls] == [
+        [1.0, 0.5, 0.25],
+        [5, 7],
+        [2.0],
+    ]
+
+
+def test_shader_array_borrows_ready_buffers_and_converts_incompatible_views(
+    monkeypatch,
+):
+    shader = make_shader()
+    shader._uniform_locations["data"] = 3
+    buffers = []
+    backend = SimpleNamespace(
+        ffi=SimpleNamespace(from_buffer=lambda data: data),
+        SetShaderValueV=lambda _, loc, data, kind, n: buffers.append(data),
+    )
+    monkeypatch.setattr(raylib_renderer_2d, "rl", backend)
+    ready = np.arange(12, dtype=np.float32).reshape(3, 4)
+    ready.flags.writeable = False
+    unaligned = np.ndarray(
+        ready.shape, np.float32, buffer=bytearray(ready.nbytes + 1), offset=1
+    )
+    unaligned[:] = ready
+    for array in (ready, ready[:, ::-1], unaligned, ready.astype(np.float64)):
+        raylib_renderer_2d.set_shader_array(
+            shader, ShaderUniformType.VEC4, "data", array
+        )
+        assert buffers[-1].dtype == np.float32
+        assert buffers[-1].flags.c_contiguous and buffers[-1].flags.aligned
+        np.testing.assert_array_equal(buffers[-1], array)
+    assert buffers[0] is ready
+    raylib_renderer_2d.set_shader_array(shader, ShaderUniformType.IVEC4, "data", ready)
+    assert buffers[-1].dtype == np.int32
 
 
 def test_unload_texture_handles_standard_textures(

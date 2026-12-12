@@ -108,7 +108,13 @@ def _coerce_sequence(
     numeric_type: type[Real] | type[Integral],
     caster: type[float] | type[int],
 ) -> list[float] | list[int]:
-    if isinstance(value, (Real, Integral)) and not isinstance(value, ArepyTexture):
+    # Most per-draw uniforms are short tuples of built-in numbers. Avoid
+    # copying them and consulting numeric ABCs for every channel.
+    if type(value) is tuple or type(value) is list:
+        items = value
+    elif type(value) is float or type(value) is int:
+        items = (value,)
+    elif isinstance(value, (Real, Integral)) and not isinstance(value, ArepyTexture):
         items = [value]
     else:
         if not isinstance(value, Sequence) or isinstance(
@@ -125,8 +131,9 @@ def _coerce_sequence(
         )
 
     converted: list[float] | list[int] = []
+    plain_types = (float, int) if numeric_type is Real else (int,)
     for item in items:
-        if not isinstance(item, numeric_type):
+        if type(item) not in plain_types and not isinstance(item, numeric_type):
             raise TypeError("Shader uniform value contains a non-numeric entry.")
         converted.append(caster(item))
     return converted
@@ -272,7 +279,15 @@ def set_shader_array(
     if size is None or values.ndim != 2 or values.shape[1] != size or not len(values):
         raise ValueError("Invalid uniform array shape or type")
     dtype = np.float32 if uniform_type in _FLOAT_UNIFORM_LENGTHS else np.int32
-    data = np.require(values, dtype=dtype, requirements=("C", "ALIGNED"))
+    if (
+        type(values) is np.ndarray
+        and values.dtype == dtype
+        and values.flags.c_contiguous
+        and values.flags.aligned
+    ):
+        data = values
+    else:
+        data = np.require(values, dtype=dtype, requirements=("C", "ALIGNED"))
     shader._material_values.pop(name, None)
     rl.SetShaderValueV(
         shader._ref_shader,
