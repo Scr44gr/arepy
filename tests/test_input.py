@@ -128,7 +128,7 @@ def test_pool_events_polls_the_desktop_backend(monkeypatch) -> None:
 
 
 def test_shortcuts_survive_a_complete_tap_between_polls(monkeypatch) -> None:
-    queued = iter((Key.F6.value, 999, Key.G.value, Key.F6.value, 0))
+    queued = iter((Key.F6.value, 999, Key.G.value, 335, Key.F6.value, 0))
     fake = FakeRaylib()
     fake.GetKeyPressed = lambda: next(queued)
     fake.IsKeyPressed = fake.IsKeyReleased = lambda code: False
@@ -142,7 +142,8 @@ def test_shortcuts_survive_a_complete_tap_between_polls(monkeypatch) -> None:
     assert input_repository.is_key_released(Key.F6)
     assert not input_repository.is_key_released(Key.G)
     assert next(input_repository.get_keys_pressed()) == Key.F6
-    assert list(input_repository.get_keys_pressed()) == [Key.G, Key.F6]
+    assert list(input_repository.get_keys_pressed()) == [Key.G, Key.NUMPAD_ENTER, Key.F6]
+    assert input_repository.is_key_pressed(Key.NUMPAD_ENTER)
     assert list(input_repository.get_keys_pressed()) == []
     assert input_repository.is_key_pressed(Key.F6)
 
