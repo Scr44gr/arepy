@@ -76,6 +76,7 @@ class ArepyEngine:
         self.worlds: Dict[str, World] = {}
         self._current_world: World = None  # type: ignore
         self._next_world_to_set: str = None  # type: ignore
+        self._exit_requested = False
 
         self._init_window()
         self._time = Time(self.display.get_time())
@@ -108,30 +109,47 @@ class ArepyEngine:
     def _register_global_resource(self, class_name: str, resource: object) -> None:
         self._global_resources[class_name] = resource
 
+    @property
+    def exit_requested(self) -> bool:
+        """Whether the application requested a stop at the next frame boundary."""
+        return self._exit_requested
+
+    def request_exit(self) -> None:
+        """Finish this frame, then run world and engine shutdown hooks in order."""
+        self._exit_requested = True
+
     def run(self):
         if _IS_WEB:
             task = asyncio.create_task(self.run_async())
             _WEB_TASKS.add(task)
             task.add_done_callback(_WEB_TASKS.discard)
             return task
-        self.on_startup()
-        self.__check_and_set_world()
-        while not self.display.window_should_close():
-            self.__next_frame()
+        try:
+            self.on_startup()
             self.__check_and_set_world()
-        self.__shutdown_current_world()
-        self.on_shutdown()
+            while not self._exit_requested and not self.display.window_should_close():
+                self.__next_frame()
+                self.__check_and_set_world()
+        finally:
+            self.__finish_run()
 
     async def run_async(self):
-        self.on_startup()
-        self.__check_and_set_world()
-        # await run_ecs_thread_executor()
-        while not self.display.window_should_close():
-            self.__next_frame()
+        try:
+            self.on_startup()
             self.__check_and_set_world()
-            await _wait_for_next_frame()
-        self.__shutdown_current_world()
-        self.on_shutdown()
+            while not self._exit_requested and not self.display.window_should_close():
+                self.__next_frame()
+                self.__check_and_set_world()
+                if not self._exit_requested:
+                    await _wait_for_next_frame()
+        finally:
+            self.__finish_run()
+
+    def __finish_run(self) -> None:
+        try:
+            self.__shutdown_current_world()
+        finally:
+            self.on_shutdown()
 
     def __next_frame(self):
         if self.profiler.enabled:
@@ -154,7 +172,7 @@ class ArepyEngine:
             self._finish_input_frame()
 
     def __check_and_set_world(self):
-        if self._next_world_to_set:
+        if self._next_world_to_set and not self._exit_requested:
             next_world = self.worlds[self._next_world_to_set]
             self._next_world_to_set = None  # type: ignore
             if self._current_world is next_world:

@@ -142,6 +142,79 @@ def make_fake_dependencies(with_imgui: bool = True):
     )
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_requested_exit_finishes_frame_skips_switch_and_shuts_down_in_order(monkeypatch, asynchronous):
+    import asyncio
+
+    monkeypatch.setattr("arepy.container.dependencies", lambda: make_fake_dependencies(False))
+    engine = ArepyEngine()
+    active = engine.create_world("game")
+    waiting = engine.create_world("title")
+    calls = []
+    waiting.on_startup(lambda: calls.append("started next"))
+    active.on_render(lambda: calls.append("render"))
+    active.on_shutdown(lambda: calls.append("release world"))
+    engine.on_shutdown = lambda: calls.append("release engine")
+    engine._finish_input_frame = lambda: calls.append("finish input")
+    engine.set_current_world("game")
+
+    @active.on_update
+    def exit_from_menu():
+        assert not engine.exit_requested
+        engine.set_current_world("title")
+        engine.request_exit()
+        engine.request_exit()
+        calls.append("exit")
+
+    if asynchronous:
+        asyncio.run(engine.run_async())
+    else:
+        engine.run()
+    assert engine.exit_requested
+    assert engine.renderer_2d.swapped
+    assert calls == ["exit", "render", "finish input", "release world", "release engine"]
+
+
+def test_cancelled_async_run_releases_world_and_engine(monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr("arepy.container.dependencies", lambda: make_fake_dependencies(False))
+    engine = ArepyEngine()
+    world = engine.create_world("game")
+    engine.set_current_world("game")
+    calls = []
+    world.on_shutdown(lambda: calls.append("world"))
+    engine.on_shutdown = lambda: calls.append("engine")
+
+    async def cancel_after_first_frame():
+        task = asyncio.create_task(engine.run_async())
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    asyncio.run(cancel_after_first_frame())
+    assert calls == ["world", "engine"]
+
+
+def test_frame_error_unwinds_resource_hooks_and_propagates(monkeypatch):
+    monkeypatch.setattr("arepy.container.dependencies", lambda: make_fake_dependencies(False))
+    engine = ArepyEngine()
+    world = engine.create_world("game")
+    engine.set_current_world("game")
+    calls = []
+
+    @world.on_update
+    def fail():
+        raise ValueError("update failed")
+
+    world.on_shutdown(lambda: calls.append("world"))
+    engine.on_shutdown = lambda: calls.append("engine")
+    with pytest.raises(ValueError, match="update failed"):
+        engine.run()
+    assert calls == ["world", "engine"]
+
+
 class TestEngineWorldLifecycle:
     @pytest.mark.parametrize("web", [False, True])
     def test_input_edges_are_finished_after_the_complete_frame(self, monkeypatch, web):
