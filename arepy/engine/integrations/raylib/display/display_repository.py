@@ -1,7 +1,8 @@
 from os import PathLike
-from os.path import exists
 
 import raylib as rl
+
+from ..images import load_image
 
 
 def create_window(width: int, height: int, title: str) -> None:
@@ -93,11 +94,11 @@ def set_window_icon(path: PathLike[str]) -> None:
     Args:
         path (str): The path to the icon.
     """
-    if not exists(path):
-        raise FileNotFoundError(f"Icon file not found: {path}")
-
-    icon = rl.LoadImage(str(path).encode("utf-8"))
-    rl.SetWindowIcon(icon)
+    icon = load_image(path)
+    try:
+        rl.SetWindowIcon(icon)
+    finally:
+        rl.UnloadImage(icon)
 
 
 def set_window_position(x: int, y: int) -> None:

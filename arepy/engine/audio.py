@@ -20,6 +20,7 @@ class ArepyMusic:
 
     def __init__(self, ref: object):
         self._ref = ref
+        self._encoded_data: bytes | None = None
 
     def unload(self) -> None:
         """Release the music stream from memory."""

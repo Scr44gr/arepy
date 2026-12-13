@@ -1,8 +1,10 @@
 from os import PathLike
+from pathlib import Path
 
 import raylib as rl
 
 from arepy.engine.audio import ArepyMusic, ArepySound
+from arepy.runtime_assets import read_media
 
 
 def init_device() -> None:
@@ -15,7 +17,19 @@ def is_device_ready() -> bool:
 
 
 def load_sound(path: PathLike[str]) -> ArepySound:
-    return ArepySound(rl.LoadSound(str(path).encode("utf-8")))
+    data = read_media(path)
+    if data is None:
+        return ArepySound(rl.LoadSound(str(path).encode("utf-8")))
+    wave = rl.LoadWaveFromMemory(Path(path).suffix.encode(), data, len(data))
+    if not rl.IsWaveValid(wave):
+        raise ValueError(f"Cannot decode sound: {path}")
+    try:
+        sound = rl.LoadSoundFromWave(wave)
+        if not rl.IsSoundValid(sound):
+            raise RuntimeError(f"Cannot create sound: {path}")
+        return ArepySound(sound)
+    finally:
+        rl.UnloadWave(wave)
 
 
 def play_sound(sound: ArepySound) -> None:
@@ -52,7 +66,13 @@ def unload_sound(sound: ArepySound) -> None:
 
 
 def load_music(path: PathLike[str]) -> ArepyMusic:
-    return ArepyMusic(rl.LoadMusicStream(str(path).encode("utf-8")))
+    data = read_media(path)
+    if data is None:
+        return ArepyMusic(rl.LoadMusicStream(str(path).encode("utf-8")))
+    music = load_music_from_memory(Path(path).suffix, data)
+    if music is None:
+        raise ValueError(f"Cannot decode music: {path}")
+    return music
 
 
 def load_music_from_memory(file_type: str, data: bytes) -> ArepyMusic | None:
@@ -79,7 +99,10 @@ def load_music_from_memory(file_type: str, data: bytes) -> ArepyMusic | None:
     if music.frameCount == 0:
         return None
     
-    return ArepyMusic(music)
+    # Streaming decoders borrow the encoded data until UnloadMusicStream.
+    stream = ArepyMusic(music)
+    stream._encoded_data = data
+    return stream
 
 
 def play_music(music: ArepyMusic) -> None:
@@ -117,6 +140,7 @@ def set_music_pitch(music: ArepyMusic, pitch: float) -> None:
 
 def unload_music(music: ArepyMusic) -> None:
     rl.UnloadMusicStream(music._ref)  # type: ignore
+    music._encoded_data = None
 
 
 def update_music_stream(music: ArepyMusic) -> None:

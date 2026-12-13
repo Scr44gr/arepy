@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from numbers import Integral, Real
 from os import PathLike
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 import numpy as np
@@ -11,6 +12,7 @@ from pyray import Matrix as rlMatrix
 from pyray import Vector2 as rlVector2
 
 from arepy.bundle.components.camera import Camera2D
+from arepy.engine.integrations.raylib.images import load_image
 from arepy.engine.integrations.raylib.renderer import native_batch as _native_batch
 from arepy.engine.integrations.raylib.renderer import stencil as _stencil
 from arepy.engine.integrations.raylib.renderer import streaming as _streaming
@@ -28,9 +30,12 @@ from arepy.engine.renderer.texture_atlas import (
     BatchTint,
     TextureAtlasCollection,
     TextureBatchLayout,
-    build_texture_atlas as build_raylib_texture_atlas,
     validate_batch_tint,
 )
+from arepy.engine.renderer.texture_atlas import (
+    build_texture_atlas as build_raylib_texture_atlas,
+)
+from arepy.runtime_assets import has_media_reader, read_media
 
 if TYPE_CHECKING:
     from arepy.asset_store import AssetStore
@@ -377,7 +382,16 @@ def create_texture(path: PathLike[str]) -> ArepyTexture:
     Returns:
         ArepyTexture: The created texture.
     """
-    texture = rl.LoadTexture(str(path).encode("utf-8"))
+    if has_media_reader():
+        image = load_image(path)
+        try:
+            texture = rl.LoadTextureFromImage(image)
+            if not texture.id:
+                raise RuntimeError(f"Cannot upload texture: {path}")
+        finally:
+            rl.UnloadImage(image)
+    else:
+        texture = rl.LoadTexture(str(path).encode("utf-8"))
     arepy_texture = ArepyTexture(texture.id, (texture.width, texture.height))
     arepy_texture._ref_texture = texture
     set_texture_filter(arepy_texture, arepy_texture._filter)
@@ -959,12 +973,15 @@ def load_font_ex(
     codepoints: Optional[list[int]],
     count: int,
 ) -> ArepyFont:
-    font = rl.LoadFontEx(
-        str(path).encode("utf-8"),
-        base_size,
-        codepoints,
-        count,
-    )
+    data = read_media(path)
+    if data is None:
+        font = rl.LoadFontEx(str(path).encode("utf-8"), base_size, codepoints, count)
+    else:
+        font = rl.LoadFontFromMemory(
+            Path(path).suffix.encode(), data, len(data), base_size, codepoints, count
+        )
+        if not rl.IsFontValid(font) or font.texture.id == rl.GetFontDefault().texture.id:
+            raise ValueError(f"Cannot decode font: {path}")
     arepy_font = ArepyFont(base_size)
     arepy_font._ref_font = font
     return arepy_font

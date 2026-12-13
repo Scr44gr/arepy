@@ -6,7 +6,7 @@ from ..engine.audio import ArepyMusic, ArepySound, AudioDevice
 from ..engine.renderer import ArepyTexture
 from ..engine.renderer.renderer_2d import Renderer2D
 from ..engine.renderer.texture_atlas import TextureAtlasCollection
-from ..runtime_assets import resolve_asset_path
+from ..runtime_assets import has_media_reader, media_path, resolve_asset_path
 
 if TYPE_CHECKING:
     from ..engine.renderer.renderer_3d import (
@@ -52,8 +52,8 @@ class AssetStore:
         name: str,
         path: str,
     ) -> None:
-        resolved_path = resolve_asset_path(path)
-        if not resolved_path.exists():
+        resolved_path = media_path(path)
+        if not has_media_reader() and not resolved_path.exists():
             raise FileNotFoundError(f"Texture file not found: {path}")
 
         self._invalidate_texture_atlas(renderer)
@@ -109,11 +109,11 @@ class AssetStore:
 
     # Audio related methods
     def load_sound(self, audio_device: AudioDevice, name: str, path: str):
-        sound = audio_device.load_sound(resolve_asset_path(path))
+        sound = audio_device.load_sound(media_path(path))
         self.sounds[name] = sound
 
     def load_music(self, audio_device: AudioDevice, name: str, path: str):
-        music = audio_device.load_music(resolve_asset_path(path))
+        music = audio_device.load_music(media_path(path))
         self.musics[name] = music
 
     def get_sound(self, name: str) -> ArepySound:

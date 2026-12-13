@@ -96,6 +96,33 @@ Packing prevents accidental loose-file distribution and detects modified pack
 entries. It is not DRM: a device that can run the game can ultimately access
 the decrypted data.
 
+### Supplying media from a custom desktop package
+
+The desktop Raylib backend can read textures, window icons, TrueType fonts,
+sound effects and music directly from bytes. Applications with a separate
+packaging pipeline can mount a reader for the lifetime of the engine.
+
+```python
+from pathlib import Path
+from arepy.runtime_assets import media_reader
+
+def read_asset(path: Path) -> bytes:
+    return archive.read(path.as_posix())
+
+with media_reader(read_asset):
+    run_game()
+```
+
+The callback receives a logical path and must return nonempty bytes or raise
+an error. A mounted reader takes precedence over loose files, including when
+an entry is missing. Only one reader can be active per process. Shut down the
+engine and unload music before leaving the context. The backend keeps each
+encoded music buffer alive until the stream is unloaded.
+
+Use the same archive for application-specific data such as dialogue.
+Direct file operations and `resolve_asset_path` still use filesystem paths.
+The built-in builder and web loader keep their existing formats.
+
 ## Release metadata
 
 Each target writes `release.json` with the build version, filenames, sizes, and

@@ -11,12 +11,51 @@ import shutil
 import struct
 import sys
 import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path, PurePosixPath
 
 _MAGIC = b"ARPK\x01"
 _EXTRACTED: dict[str, Path] = {}
 _TEMP_ROOT: Path | None = None
+_media_reader: Callable[[Path], bytes] | None = None
+
+
+@contextmanager
+def media_reader(reader: Callable[[Path], bytes]) -> Iterator[None]:
+    """Mount a strict byte source for the lifetime of the desktop Raylib player.
+
+    The reader owns logical paths for textures, icons, fonts, sounds and music.
+    A missing entry must raise, even if a loose file exists at the same path.
+    """
+    global _media_reader
+    if _media_reader is not None:
+        raise RuntimeError("A media reader is already mounted")
+    _media_reader = reader
+    try:
+        yield
+    finally:
+        _media_reader = None
+
+
+def has_media_reader() -> bool:
+    return _media_reader is not None
+
+
+def read_media(path: str | os.PathLike[str]) -> bytes | None:
+    """Return None only when the application uses the normal file loaders."""
+    if _media_reader is None:
+        return None
+    data = _media_reader(Path(path))
+    if not isinstance(data, bytes) or not data:
+        raise ValueError(f"Expected non-empty media bytes for {path}")
+    return data
+
+
+def media_path(path: str | os.PathLike[str]) -> Path:
+    """Pass virtual paths through unchanged, bypassing loose files and extraction."""
+    return Path(path) if has_media_reader() else resolve_asset_path(path)
 
 
 def resolve_asset_path(path: str | os.PathLike[str]) -> Path:
